@@ -1,0 +1,39 @@
+name: Bug report
+description: Report a reproducible ItemsEngine bridge or compatibility failure.
+title: "[Bug]: "
+labels: [bug, triage]
+body:
+  - type: checkboxes
+    attributes:
+      label: Pre-flight checks
+      options:
+        - label: I use the latest ItemsEngine release and do not have ItemsAdder installed.
+          required: true
+        - label: I searched existing issues and read the compatibility matrix.
+          required: true
+        - label: This report contains no secrets, tokens, or private player data.
+          required: true
+  - type: input
+    attributes:
+      label: Versions
+      description: ItemsEngine, CraftEngine, Paper/Folia, Minecraft, and Java versions.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Reproduction
+      description: Minimal numbered steps and the dependent plugin/API call involved.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Logs
+      description: Paste the complete startup and error logs or attach a redacted file.
+      render: text
+    validations:
+      required: true

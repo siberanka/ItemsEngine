@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build, quality and ABI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Java 21
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Verify wrapper and scripts
+        run: |
+          test -x gradlew || chmod +x gradlew
+          chmod +x scripts/smoke-test.sh
+      - name: Build and test
+        run: ./gradlew --no-daemon clean build cyclonedxBom integrationProbeJar
+      - name: Prepare integration inputs
+        run: |
+          version="$(sed -n 's/^version=//p' gradle.properties)"
+          mkdir integration-inputs
+          cp "build/libs/ItemsEngine-${version}.jar" integration-inputs/ItemsEngine.jar
+          cp "build/libs/ItemsEngine-${version}-integration-probe.jar" integration-inputs/ItemsEngineProbe.jar
+      - name: Upload integration inputs
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: integration-inputs
+          if-no-files-found: error
+          retention-days: 7
+          path: integration-inputs/
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: quality-reports
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            build/reports/
+            build/test-results/
+
+  smoke:
+    name: ${{ matrix.platform }} ${{ matrix.minecraft }} (${{ matrix.channel }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: paper
+            minecraft: 1.21.11
+            java: 21
+            channel: STABLE
+          - platform: folia
+            minecraft: 1.21.11
+            java: 21
+            channel: STABLE
+          - platform: paper
+            minecraft: '26.2'
+            java: 25
+            channel: STABLE
+          - platform: folia
+            minecraft: '26.2'
+            java: 25
+            channel: BETA
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Java ${{ matrix.java }}
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - name: Download integration inputs
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: integration-inputs
+          path: dist
+      - name: Run checksum-verified server probe
+        env:
+          CRAFTENGINE_VERSION_ID: aINSQrXC
+        run: |
+          chmod +x scripts/smoke-test.sh
+          scripts/smoke-test.sh \
+            '${{ matrix.platform }}' '${{ matrix.minecraft }}' '${{ matrix.channel }}' \
+            dist/ItemsEngine.jar dist/ItemsEngineProbe.jar

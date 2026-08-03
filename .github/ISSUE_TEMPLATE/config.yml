@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/siberanka/ItemsEngine/security/advisories/new
+    about: Report vulnerabilities privately; never open a public issue.
+  - name: Compatibility documentation
+    url: https://github.com/siberanka/ItemsEngine/blob/main/docs/COMPATIBILITY.md
+    about: Check supported and intentionally unsupported surfaces first.

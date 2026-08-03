@@ -1,0 +1,29 @@
+name: Compatibility request
+description: Request support for a specific public ItemsAdder API surface or dependent plugin.
+title: "[Compatibility]: "
+labels: [compatibility, triage]
+body:
+  - type: input
+    attributes:
+      label: Dependent plugin
+      description: Name, exact version, and public project/documentation URL.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Public ItemsAdder API used
+      description: Class names, methods, events, and a minimal stack trace or source link.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Expected CraftEngine mapping
+      description: Explain which CraftEngine data or operation should be authoritative.
+    validations:
+      required: true
+  - type: checkboxes
+    attributes:
+      label: Scope confirmation
+      options:
+        - label: The request uses public ItemsAdder API, not proprietary/internal implementation classes.
+          required: true

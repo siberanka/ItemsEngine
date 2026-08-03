@@ -1,0 +1,112 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build release inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Set up Java 21
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Validate tag and build
+        run: |
+          chmod +x gradlew
+          expected="v$(sed -n 's/^version=//p' gradle.properties)"
+          test "$GITHUB_REF_NAME" = "$expected"
+          ./gradlew --no-daemon clean build cyclonedxBom integrationProbeJar
+      - name: Prepare release inputs
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir release-inputs
+          cp "build/libs/ItemsEngine-${version}.jar" release-inputs/
+          cp "build/libs/ItemsEngine-${version}-integration-probe.jar" release-inputs/
+          cp build/reports/cyclonedx/bom.json "release-inputs/ItemsEngine-${version}-sbom.cdx.json"
+          cp build/reports/cyclonedx/bom.xml "release-inputs/ItemsEngine-${version}-sbom.cdx.xml"
+          cd release-inputs
+          sha256sum "ItemsEngine-${version}.jar" \
+            "ItemsEngine-${version}-sbom.cdx.json" \
+            "ItemsEngine-${version}-sbom.cdx.xml" > SHA256SUMS
+      - name: Upload release inputs
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-inputs
+          if-no-files-found: error
+          retention-days: 2
+          path: release-inputs/
+
+  smoke:
+    name: Gate ${{ matrix.platform }} ${{ matrix.minecraft }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {platform: paper, minecraft: 1.21.11, java: 21, channel: STABLE}
+          - {platform: folia, minecraft: 1.21.11, java: 21, channel: STABLE}
+          - {platform: paper, minecraft: '26.2', java: 25, channel: STABLE}
+          - {platform: folia, minecraft: '26.2', java: 25, channel: BETA}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Java ${{ matrix.java }}
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - name: Download release inputs
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-inputs
+          path: dist
+      - name: Run checksum-verified consumer probe
+        env:
+          CRAFTENGINE_VERSION_ID: aINSQrXC
+        run: |
+          chmod +x scripts/smoke-test.sh
+          version="${GITHUB_REF_NAME#v}"
+          scripts/smoke-test.sh \
+            '${{ matrix.platform }}' '${{ matrix.minecraft }}' '${{ matrix.channel }}' \
+            "dist/ItemsEngine-${version}.jar" \
+            "dist/ItemsEngine-${version}-integration-probe.jar"
+
+  publish:
+    name: Publish GitHub release
+    needs: [build, smoke]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download gated inputs
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-inputs
+          path: dist
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/ItemsEngine-${version}.jar" \
+            "dist/ItemsEngine-${version}-sbom.cdx.json" \
+            "dist/ItemsEngine-${version}-sbom.cdx.xml" \
+            dist/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            --title "ItemsEngine ${version}"
