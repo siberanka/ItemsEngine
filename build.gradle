@@ -24,6 +24,11 @@ repositories {
         url = uri('https://libraries.minecraft.net/')
         content { includeGroup 'com.mojang' }
     }
+    maven {
+        name = 'placeholderapi'
+        url = uri('https://repo.extendedclip.com/releases/')
+        content { includeGroup 'me.clip' }
+    }
 }
 
 configurations {
@@ -51,11 +56,13 @@ dependencyLocking {
 
 dependencies {
     compileOnly "io.papermc.paper:paper-api:${paperVersion}"
+    compileOnly "me.clip:placeholderapi:${placeholderApiVersion}"
 
     itemsAdderReference "beer.devs:itemsadder-api:${itemsAdderApiVersion}"
 
     testImplementation platform('org.junit:junit-bom:5.13.4')
     testImplementation "io.papermc.paper:paper-api:${paperVersion}"
+    testImplementation "me.clip:placeholderapi:${placeholderApiVersion}"
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testImplementation 'org.junit.jupiter:junit-jupiter-params'
     testImplementation 'org.mockito:mockito-core:5.18.0'

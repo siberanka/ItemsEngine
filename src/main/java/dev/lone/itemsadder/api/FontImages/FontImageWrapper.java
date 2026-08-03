@@ -1,6 +1,8 @@
 package dev.lone.itemsadder.api.FontImages;
 
 import com.siberanka.itemsengine.ItemsEngineProvider;
+import com.siberanka.itemsengine.bridge.ImageMetadata;
+import com.siberanka.itemsengine.placeholder.ItemsAdderText;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -46,35 +48,13 @@ public class FontImageWrapper {
     }
 
     public static String replaceFontImages(String string) {
-        if (string == null || string.length() > MAX_REPLACEMENT_LENGTH) {
-            return string;
-        }
-        String result = string;
-        for (Map.Entry<String, String> entry : getNamespacedIdsAndValueInRegistry().entrySet()) {
-            result = result.replace(':' + entry.getKey() + ':', entry.getValue());
-            String id = entry.getKey();
-            int separator = id.indexOf(':');
-            if (separator >= 0) {
-                result = result.replace(':' + id.substring(separator + 1) + ':', entry.getValue());
-            }
-        }
-        return result;
+        return string != null && string.length() <= MAX_REPLACEMENT_LENGTH
+                ? ItemsAdderText.replaceInline(ItemsEngineProvider.bridge(), string)
+                : string;
     }
 
     public static Component replaceFontImages(Component adventureComponent) {
-        if (adventureComponent == null) {
-            return null;
-        }
-        Component result = adventureComponent;
-        for (String id : getNamespacedIdsInRegistry()) {
-            Component replacement = ItemsEngineProvider.bridge().imageComponent(id);
-            if (replacement == null) {
-                continue;
-            }
-            result = result.replaceText(builder -> builder.matchLiteral(':' + id + ':')
-                    .replacement(replacement));
-        }
-        return result;
+        return ItemsAdderText.replaceInline(ItemsEngineProvider.bridge(), adventureComponent);
     }
 
     public static String replaceFontImages(Permissible player, String string) {
@@ -87,7 +67,8 @@ public class FontImageWrapper {
     }
 
     public static String applyPixelsOffsetToString(String string, int offset) {
-        return string;
+        String prefix = ItemsEngineProvider.bridge().pixelOffset(offset);
+        return prefix == null || string == null ? string : prefix + string;
     }
 
     public String getNamespacedID() {
@@ -100,7 +81,9 @@ public class FontImageWrapper {
     }
 
     public String getString() {
-        return ItemsEngineProvider.bridge().imageText(namespacedId);
+        String unicode = internalGetUnicode();
+        String prefix = ItemsEngineProvider.bridge().pixelOffset(offset);
+        return unicode == null || prefix == null ? unicode : prefix + unicode;
     }
 
     public int getWidth() {
@@ -108,11 +91,14 @@ public class FontImageWrapper {
     }
 
     public int getHeight() {
-        return 0;
+        ImageMetadata metadata = ItemsEngineProvider.bridge().imageMetadata(namespacedId);
+        return metadata == null ? 0 : metadata.height();
     }
 
     public String applyPixelsOffset(int pixels) {
-        return getString();
+        String unicode = internalGetUnicode();
+        String prefix = ItemsEngineProvider.bridge().pixelOffset(pixels);
+        return unicode == null || prefix == null ? unicode : prefix + unicode;
     }
 
     public TextColor getColor() {
@@ -141,14 +127,18 @@ public class FontImageWrapper {
     }
 
     public String internalGetUnicode() {
-        return getString();
+        return ItemsEngineProvider.bridge().imageText(namespacedId);
     }
 
     Component asComponent() {
         Component component = ItemsEngineProvider.bridge().imageComponent(namespacedId);
         if (component == null) {
-            String text = getString();
+            String text = internalGetUnicode();
             component = text == null ? Component.empty() : Component.text(text);
+        }
+        String prefix = ItemsEngineProvider.bridge().pixelOffset(offset);
+        if (prefix != null && !prefix.isEmpty()) {
+            component = Component.text(prefix).append(component);
         }
         return color == null ? component : component.color(color);
     }

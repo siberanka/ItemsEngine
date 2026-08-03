@@ -7,12 +7,12 @@ website: https://github.com/siberanka/ItemsEngine
 api-version: '1.21'
 folia-supported: true
 depend: [CraftEngine]
+softdepend: [PlaceholderAPI]
 provides: [ItemsAdder]
 loadbefore:
   - BetterHud
   - MMOItems
   - MythicMobs
-  - PlaceholderAPI
 commands:
   itemsengine:
     description: Shows ItemsEngine bridge status.

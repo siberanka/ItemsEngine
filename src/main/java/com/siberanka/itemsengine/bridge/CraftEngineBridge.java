@@ -50,4 +50,8 @@ public interface CraftEngineBridge {
     String imageText(String namespacedId);
 
     Component imageComponent(String namespacedId);
+
+    ImageMetadata imageMetadata(String namespacedId);
+
+    String pixelOffset(int pixels);
 }

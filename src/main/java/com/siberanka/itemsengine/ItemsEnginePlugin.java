@@ -1,6 +1,7 @@
 package com.siberanka.itemsengine;
 
 import com.siberanka.itemsengine.bridge.ReflectiveCraftEngineBridge;
+import com.siberanka.itemsengine.placeholder.PlaceholderSupport;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import java.util.List;
 import java.util.Locale;
@@ -14,6 +15,7 @@ import org.jetbrains.annotations.NotNull;
 /** ItemsEngine lifecycle entry point. */
 public final class ItemsEnginePlugin extends JavaPlugin {
     private ScheduledTask startupTask;
+    private AutoCloseable placeholderSupport;
 
     @Override
     public void onEnable() {
@@ -42,6 +44,16 @@ public final class ItemsEnginePlugin extends JavaPlugin {
         CraftEngineEventForwarder forwarder =
                 new CraftEngineEventForwarder(this, bridge, craftEngine.getClass().getClassLoader());
         forwarder.register();
+        if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
+            try {
+                placeholderSupport = PlaceholderSupport.register(this);
+            } catch (RuntimeException | LinkageError exception) {
+                getLogger().log(
+                        java.util.logging.Level.WARNING,
+                        "PlaceholderAPI integration could not be registered; continuing without it.",
+                        exception);
+            }
+        }
 
         // The global scheduler is safe on both Paper and Folia for lifecycle-only work.
         startupTask = Bukkit.getGlobalRegionScheduler().run(this, task -> {
@@ -55,6 +67,17 @@ public final class ItemsEnginePlugin extends JavaPlugin {
         if (startupTask != null) {
             startupTask.cancel();
             startupTask = null;
+        }
+        if (placeholderSupport != null) {
+            try {
+                placeholderSupport.close();
+            } catch (Exception exception) {
+                getLogger().log(
+                        java.util.logging.Level.WARNING,
+                        "PlaceholderAPI integration did not close cleanly.",
+                        exception);
+            }
+            placeholderSupport = null;
         }
         ItemsEngineProvider.reset();
     }
@@ -89,6 +112,7 @@ public final class ItemsEnginePlugin extends JavaPlugin {
         return "ItemsEngine " + getPluginMeta().getVersion()
                 + " | CraftEngine " + bridge.detectedVersion()
                 + " | loaded=" + ItemsEngineProvider.loaded()
+                + " placeholders=" + (placeholderSupport != null)
                 + " | items=" + bridge.itemIds().size()
                 + " blocks=" + bridge.blockIds().size()
                 + " furniture=" + bridge.furnitureIds().size()

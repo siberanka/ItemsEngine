@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.siberanka.itemsengine.bridge.CraftEngineBridge;
+import com.siberanka.itemsengine.bridge.ImageMetadata;
 import dev.lone.itemsadder.api.CustomStack;
 import java.util.List;
 import java.util.Set;
@@ -84,6 +85,8 @@ class CustomStackInvariantTest {
         @Override public boolean removeFurniture(Entity entity, boolean dropLoot) { return false; }
         @Override public String imageText(String namespacedId) { return null; }
         @Override public Component imageComponent(String namespacedId) { return null; }
+        @Override public ImageMetadata imageMetadata(String namespacedId) { return null; }
+        @Override public String pixelOffset(int pixels) { return null; }
 
         private static ItemStack itemStack(int initialAmount) {
             AtomicInteger amount = new AtomicInteger(initialAmount);

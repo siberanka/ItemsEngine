@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
@@ -28,6 +29,7 @@ import org.bukkit.plugin.Plugin;
 public final class ReflectiveCraftEngineBridge implements CraftEngineBridge {
     private static final String API_PREFIX = "net.momirealms.craftengine.bukkit.api.";
     private static final int MAX_STACK_AMOUNT = 99;
+    private static final int MAX_PIXEL_OFFSET = 8_192;
 
     private final Logger logger;
     private final Plugin craftEngine;
@@ -37,6 +39,7 @@ public final class ReflectiveCraftEngineBridge implements CraftEngineBridge {
     private final Class<?> blocksApi;
     private final Class<?> furnitureApi;
     private final Class<?> imagesApi;
+    private final Class<?> craftEngineRuntime;
     private final Set<String> warnedCapabilities = ConcurrentHashMap.newKeySet();
     private final Set<String> observedItems = ConcurrentHashMap.newKeySet();
     private final Set<String> observedBlocks = ConcurrentHashMap.newKeySet();
@@ -56,6 +59,8 @@ public final class ReflectiveCraftEngineBridge implements CraftEngineBridge {
         this.blocksApi = load(API_PREFIX + "CraftEngineBlocks", true);
         this.furnitureApi = load(API_PREFIX + "CraftEngineFurniture", false);
         this.imagesApi = load(API_PREFIX + "CraftEngineImages", false);
+        this.craftEngineRuntime = load(
+                "net.momirealms.craftengine.bukkit.plugin.BukkitCraftEngine", false);
         refresh();
     }
 
@@ -311,9 +316,61 @@ public final class ReflectiveCraftEngineBridge implements CraftEngineBridge {
         }
         try {
             Object component = invokeInstance(image, "componentAt", 0, 0);
-            return component instanceof Component adventure ? adventure : null;
+            if (component instanceof Component adventure) {
+                return adventure;
+            }
         } catch (RuntimeException | LinkageError exception) {
             warnOnce("image-component", exception);
+        }
+        String glyph = imageText(namespacedId);
+        ImageMetadata metadata = imageMetadata(namespacedId);
+        Component component = glyph == null ? null : Component.text(glyph);
+        return component == null || metadata == null || metadata.font() == null
+                ? component
+                : component.font(Key.key(metadata.font()));
+    }
+
+    @Override
+    public ImageMetadata imageMetadata(String namespacedId) {
+        Object image = image(namespacedId);
+        if (image == null) {
+            return null;
+        }
+        try {
+            Object bitmap = optionalInvoke(image, "image");
+            if (bitmap == null) {
+                bitmap = image;
+            }
+            return new ImageMetadata(
+                    optionalInt(image, "codepointAt", -1, 0, 0),
+                    optionalInt(bitmap, "height", 0),
+                    optionalInt(bitmap, "ascent", 0),
+                    optionalInt(bitmap, "rows", 0),
+                    optionalInt(bitmap, "columns", 0),
+                    optionalString(bitmap, "font"),
+                    optionalString(bitmap, "file"));
+        } catch (RuntimeException | LinkageError exception) {
+            warnOnce("image-metadata", exception);
+            return null;
+        }
+    }
+
+    @Override
+    public String pixelOffset(int pixels) {
+        if (!available() || Math.abs((long) pixels) > MAX_PIXEL_OFFSET) {
+            return null;
+        }
+        if (pixels == 0) {
+            return "";
+        }
+        try {
+            Object runtime = craftEngineRuntime == null
+                    ? craftEngine : invokeStatic(craftEngineRuntime, "instance");
+            Object fontManager = invokeFirst(runtime, "fontManager");
+            Object value = invokeInstance(fontManager, "createRawOffsets", pixels);
+            return value instanceof String text && text.length() <= 1_024 ? text : null;
+        } catch (RuntimeException | LinkageError exception) {
+            warnOnce("font-offset", exception);
             return null;
         }
     }
@@ -328,6 +385,25 @@ public final class ReflectiveCraftEngineBridge implements CraftEngineBridge {
             warnOnce("image-lookup", exception);
             return null;
         }
+    }
+
+    private static Object optionalInvoke(Object receiver, String method, Object... arguments) {
+        try {
+            return invokeInstance(receiver, method, arguments);
+        } catch (ReflectionSupport.BridgeAccessException exception) {
+            return null;
+        }
+    }
+
+    private static int optionalInt(
+            Object receiver, String method, int fallback, Object... arguments) {
+        Object value = optionalInvoke(receiver, method, arguments);
+        return value instanceof Number number ? number.intValue() : fallback;
+    }
+
+    private static String optionalString(Object receiver, String method) {
+        Object value = optionalInvoke(receiver, method);
+        return value == null ? null : value.toString();
     }
 
     private Object itemDefinition(String namespacedId) {

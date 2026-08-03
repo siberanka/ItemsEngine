@@ -35,4 +35,6 @@ public final class UnavailableCraftEngineBridge implements CraftEngineBridge {
     @Override public boolean removeFurniture(Entity entity, boolean dropLoot) { return false; }
     @Override public String imageText(String namespacedId) { return null; }
     @Override public Component imageComponent(String namespacedId) { return null; }
+    @Override public ImageMetadata imageMetadata(String namespacedId) { return null; }
+    @Override public String pixelOffset(int pixels) { return null; }
 }
