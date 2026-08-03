@@ -32,9 +32,11 @@ jobs:
         with:
           languages: java-kotlin
           queries: security-extended
+          build-mode: manual
       - name: Build
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon clean classes testClasses integrationProbeClasses
+          ./gradlew --no-daemon --no-build-cache --rerun-tasks \
+            clean classes testClasses integrationProbeClasses
       - name: Analyze
         uses: github/codeql-action/analyze@18420e3271f74589575af831a523c833acda327f # codeql-bundle-v2.26.2
