@@ -1,0 +1,34 @@
+# Research log
+
+Research date: 2026-08-03 (Europe/Istanbul). Primary sources were preferred; search results were used only to locate them.
+
+| Topic | Primary source | Finding used by the design |
+|---|---|---|
+| ItemsAdder API | [LoneDev6/API-ItemsAdder](https://github.com/LoneDev6/API-ItemsAdder), [Maven Central artifact](https://central.sonatype.com/artifact/beer.devs/itemsadder-api/4.0.18-beta-10) | Current reference is `4.0.18-beta-10`; release ABI is compared from bytecode rather than copied implementation code |
+| CraftEngine API | [Xiao-MoMi/craft-engine](https://github.com/Xiao-MoMi/craft-engine) | Stable Bukkit API lives under `net.momirealms.craftengine.bukkit.api`; old/new item builders and lookup descriptors differ |
+| CraftEngine distribution | [Modrinth 26.7.4](https://modrinth.com/plugin/craftengine/version/26.7.4) | 26.7.4 declares Paper and Folia support across 1.21.x and 26.2 |
+| Paper provider alias | [Paper plugin.yml documentation](https://docs.papermc.io/paper/dev/plugin-yml/) | `provides` supplies an alternative dependency/plugin name |
+| Paper/Folia threading | [Supporting Paper and Folia](https://docs.papermc.io/paper/dev/folia-support/) | `folia-supported: true` plus region-safe scheduling/ownership is required |
+| Runtime Java versions | [Paper getting started](https://docs.papermc.io/paper/getting-started/) | 1.20–1.21.11 use Java 21; 26.1+ uses Java 25 |
+| Server artifacts | [Paper downloads service](https://docs.papermc.io/misc/downloads-service/) | CI resolves official channels and verifies supplied SHA-256 before execution |
+| SBOM | [CycloneDX Gradle plugin](https://github.com/CycloneDX/cyclonedx-gradle-plugin) | Release produces CycloneDX 1.6 JSON/XML from compile dependencies |
+| Dependency advisories | [OSV-Scanner](https://github.com/google/osv-scanner) | Checkstyle was raised to 13.8.0 and vulnerable build-only transitive versions were constrained; v2.4.0 then reported no known issues in the lockfile |
+
+## Runtime evidence
+
+Clean isolated servers were created from checksum-addressed PaperMC artifacts. CraftEngine 26.7.4 was downloaded from its Modrinth version record and verified against the record's SHA-512. ItemsEngine enabled and read 109 items, 40 blocks, 6 furniture definitions, and 55 images in every tested environment.
+
+| Server | Channel/build | Java | Result |
+|---|---|---:|---|
+| Paper 1.21.11 | stable 132 | Temurin 21.0.11 | PASS |
+| Folia 1.21.11 | stable 14 | Temurin 21.0.11 | PASS |
+| Paper 26.2 | stable 92 | Temurin 25.0.4 | PASS |
+| Folia 26.2 | beta 1 (no stable build existed) | Temurin 25.0.4 | PASS |
+
+An independently packaged test plugin declared `depend: [ItemsAdder]`. On Paper 1.21.11 and Folia 26.2 it resolved `getPlugin("ItemsAdder")` to ItemsEngine, observed all four non-empty registries, built a non-air sample item, and emitted `ITEMSENGINE_PROBE_OK`.
+
+## Confidence and open edges
+
+- High confidence: provider identity, current CraftEngine registries, item build/identity, startup on tested bounds.
+- Medium confidence: old CraftEngine `0.0.x` runtime behavior; method variants are deliberately covered but those binaries are not in the current server matrix.
+- Explicitly unsupported: proprietary ItemsAdder implementation internals, resource-pack hosting, custom entities/mobs, and recipe/liquid systems with no safe CraftEngine equivalent.
