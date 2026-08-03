@@ -54,7 +54,7 @@ dependencies {
 
     itemsAdderReference "beer.devs:itemsadder-api:${itemsAdderApiVersion}"
 
-    testImplementation platform('org.junit:junit-bom:5.13.4')
+    testImplementation platform('org.junit:junit-bom:6.1.2')
     testImplementation "io.papermc.paper:paper-api:${paperVersion}"
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testImplementation 'org.junit.jupiter:junit-jupiter-params'
