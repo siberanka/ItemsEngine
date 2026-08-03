@@ -1,0 +1,159 @@
+plugins {
+    id 'java'
+    id 'jacoco'
+    id 'checkstyle'
+    id 'org.cyclonedx.bom' version '3.3.0'
+}
+
+group = 'com.siberanka.itemsengine'
+version = providers.gradleProperty('version').get()
+def pluginVersion = version.toString()
+
+base {
+    archivesName = 'ItemsEngine'
+}
+
+repositories {
+    mavenCentral()
+    maven {
+        name = 'papermc'
+        url = uri('https://repo.papermc.io/repository/maven-public/')
+    }
+    maven {
+        name = 'mojang'
+        url = uri('https://libraries.minecraft.net/')
+        content { includeGroup 'com.mojang' }
+    }
+}
+
+configurations {
+    itemsAdderReference
+}
+
+sourceSets {
+    integrationProbe {
+        compileClasspath += sourceSets.main.output + configurations.compileClasspath
+    }
+}
+
+configurations.integrationProbeCompileOnly.extendsFrom(configurations.compileOnly)
+
+configurations.configureEach {
+    resolutionStrategy.force(
+        'org.apache.commons:commons-lang3:3.20.0',
+        'org.codehaus.plexus:plexus-utils:3.6.1'
+    )
+}
+
+dependencyLocking {
+    lockAllConfigurations()
+}
+
+dependencies {
+    compileOnly "io.papermc.paper:paper-api:${paperVersion}"
+
+    itemsAdderReference "beer.devs:itemsadder-api:${itemsAdderApiVersion}"
+
+    testImplementation platform('org.junit:junit-bom:5.13.4')
+    testImplementation "io.papermc.paper:paper-api:${paperVersion}"
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation 'org.junit.jupiter:junit-jupiter-params'
+    testImplementation 'org.mockito:mockito-core:5.18.0'
+    testImplementation 'org.ow2.asm:asm:9.8'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+    withSourcesJar()
+    withJavadocJar()
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 21
+    options.compilerArgs += ['-Xlint:all', '-Xlint:-processing', '-parameters']
+}
+
+tasks.withType(Javadoc).configureEach {
+    options.addStringOption('Xdoclint:none', '-quiet')
+}
+
+tasks.processResources {
+    filteringCharset = 'UTF-8'
+    filesMatching(['plugin.yml']) {
+        expand(version: pluginVersion)
+    }
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    systemProperty 'itemsadder.reference.jar', configurations.itemsAdderReference.singleFile.absolutePath
+    testLogging {
+        events 'failed', 'skipped'
+        exceptionFormat = 'full'
+    }
+    finalizedBy tasks.jacocoTestReport
+}
+
+jacoco {
+    toolVersion = '0.8.13'
+}
+
+jacocoTestReport {
+    reports {
+        xml.required = true
+        html.required = true
+    }
+}
+
+checkstyle {
+    toolVersion = '13.8.0'
+    configFile = file('config/checkstyle/checkstyle.xml')
+    maxWarnings = 0
+}
+
+tasks.named('cyclonedxDirectBom') {
+    includeConfigs = ['compileClasspath']
+    projectType = org.cyclonedx.model.Component.Type.LIBRARY
+}
+
+jar {
+    manifest {
+        attributes(
+            'Implementation-Title': project.name,
+            'Implementation-Version': project.version,
+            'Implementation-Vendor': 'siberanka',
+            'Build-Jdk-Spec': '21'
+        )
+    }
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+
+tasks.register('verifyJar') {
+    dependsOn tasks.jar
+    inputs.file(tasks.jar.archiveFile)
+    doLast {
+        def output = inputs.files.singleFile
+        if (!output.exists() || output.length() == 0) {
+            throw new GradleException("Release JAR was not created: ${output}")
+        }
+        println "Verified ${output.name} (${output.length()} bytes)"
+    }
+}
+
+tasks.register('integrationProbeJar', Jar) {
+    dependsOn tasks.integrationProbeClasses
+    archiveClassifier = 'integration-probe'
+    from sourceSets.integrationProbe.output
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+
+tasks.named('build') {
+    dependsOn tasks.verifyJar
+}

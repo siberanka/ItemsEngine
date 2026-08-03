@@ -1,0 +1,445 @@
+package com.siberanka.itemsengine.bridge;
+
+import static com.siberanka.itemsengine.bridge.ReflectionSupport.invokeFirst;
+import static com.siberanka.itemsengine.bridge.ReflectionSupport.invokeInstance;
+import static com.siberanka.itemsengine.bridge.ReflectionSupport.invokeStatic;
+
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import net.kyori.adventure.text.Component;
+import org.bukkit.Location;
+import org.bukkit.block.Block;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.entity.Entity;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.Plugin;
+
+/**
+ * Adapts CraftEngine API generations without linking to a version-specific return descriptor.
+ * Reflection lookups stay outside hot loops; registry snapshots are immutable and bounded.
+ */
+public final class ReflectiveCraftEngineBridge implements CraftEngineBridge {
+    private static final String API_PREFIX = "net.momirealms.craftengine.bukkit.api.";
+    private static final int MAX_STACK_AMOUNT = 99;
+
+    private final Logger logger;
+    private final Plugin craftEngine;
+    private final ClassLoader classLoader;
+    private final Class<?> keyClass;
+    private final Class<?> itemsApi;
+    private final Class<?> blocksApi;
+    private final Class<?> furnitureApi;
+    private final Class<?> imagesApi;
+    private final Set<String> warnedCapabilities = ConcurrentHashMap.newKeySet();
+    private final Set<String> observedItems = ConcurrentHashMap.newKeySet();
+    private final Set<String> observedBlocks = ConcurrentHashMap.newKeySet();
+    private final Set<String> observedFurniture = ConcurrentHashMap.newKeySet();
+
+    private volatile Set<String> itemIds = Set.of();
+    private volatile Set<String> blockIds = Set.of();
+    private volatile Set<String> furnitureIds = Set.of();
+    private volatile Set<String> imageIds = Set.of();
+
+    public ReflectiveCraftEngineBridge(Plugin craftEngine, Logger logger) {
+        this.craftEngine = Objects.requireNonNull(craftEngine, "craftEngine");
+        this.logger = Objects.requireNonNull(logger, "logger");
+        this.classLoader = craftEngine.getClass().getClassLoader();
+        this.keyClass = load("net.momirealms.craftengine.core.util.Key", true);
+        this.itemsApi = load(API_PREFIX + "CraftEngineItems", true);
+        this.blocksApi = load(API_PREFIX + "CraftEngineBlocks", true);
+        this.furnitureApi = load(API_PREFIX + "CraftEngineFurniture", false);
+        this.imagesApi = load(API_PREFIX + "CraftEngineImages", false);
+        refresh();
+    }
+
+    @Override
+    public boolean available() {
+        return craftEngine.isEnabled() && keyClass != null && itemsApi != null && blocksApi != null;
+    }
+
+    @Override
+    public String detectedVersion() {
+        return craftEngine.getPluginMeta().getVersion();
+    }
+
+    @Override
+    public void refresh() {
+        itemIds = mergeRegistry(readRegistry(itemsApi, "loadedItems", "items"), observedItems);
+        blockIds = mergeRegistry(readRegistry(blocksApi, "loadedBlocks", "blocks"), observedBlocks);
+        furnitureIds = mergeRegistry(
+                readRegistry(furnitureApi, "loadedFurniture", "furniture"), observedFurniture);
+        imageIds = readRegistry(imagesApi, "loadedImages", "images");
+    }
+
+    @Override public Set<String> itemIds() { return itemIds; }
+    @Override public Set<String> blockIds() { return blockIds; }
+    @Override public Set<String> furnitureIds() { return furnitureIds; }
+    @Override public Set<String> imageIds() { return imageIds; }
+
+    @Override
+    public String itemId(ItemStack itemStack) {
+        if (!available() || itemStack == null || itemStack.getType().isAir()) {
+            return null;
+        }
+        try {
+            Object id = invokeStatic(itemsApi, "getCustomItemId", itemStack);
+            String value = idString(id);
+            if (value != null) {
+                observedItems.add(value);
+            }
+            return value;
+        } catch (RuntimeException | LinkageError exception) {
+            warnOnce("item-id", exception);
+            return null;
+        }
+    }
+
+    @Override
+    public ItemStack buildItem(String namespacedId, int amount) {
+        if (!available() || !validId(namespacedId) || amount < 1 || amount > MAX_STACK_AMOUNT) {
+            return null;
+        }
+        try {
+            Object definition = itemDefinition(namespacedId);
+            if (definition == null) {
+                return null;
+            }
+            Object built = null;
+            for (String method : List.of("buildBukkitItem", "buildItemStack")) {
+                try {
+                    built = invokeInstance(definition, method);
+                    break;
+                } catch (ReflectionSupport.BridgeAccessException ignored) {
+                    // Try the API spelling used by another CraftEngine generation.
+                }
+            }
+            if (!(built instanceof ItemStack itemStack)) {
+                warnOnce("item-build", null);
+                return null;
+            }
+            ItemStack copy = itemStack.clone();
+            copy.setAmount(Math.min(amount, copy.getMaxStackSize()));
+            observedItems.add(namespacedId);
+            return copy;
+        } catch (RuntimeException | LinkageError exception) {
+            warnOnce("item-build", exception);
+            return null;
+        }
+    }
+
+    @Override
+    public BlockData blockData(String namespacedId) {
+        if (!available() || !validId(namespacedId)) {
+            return null;
+        }
+        try {
+            Object definition = invokeStatic(blocksApi, "byId", key(namespacedId));
+            if (definition == null) {
+                return null;
+            }
+            Object state = invokeInstance(definition, "defaultState");
+            Object data = invokeStatic(blocksApi, "getBukkitBlockData", state);
+            return data instanceof BlockData blockData ? blockData : null;
+        } catch (RuntimeException | LinkageError exception) {
+            warnOnce("block-data", exception);
+            return null;
+        }
+    }
+
+    @Override
+    public String blockId(Block block) {
+        if (!available() || block == null) {
+            return null;
+        }
+        try {
+            Object state = invokeStatic(blocksApi, "getCustomBlockState", block);
+            Object owner = invokeFirst(state, "owner");
+            Object definition = invokeFirst(owner, "value");
+            Object id = invokeFirst(definition, "id");
+            if (id == null) {
+                Object holderKey = invokeFirst(owner, "key");
+                id = invokeFirst(holderKey, "location");
+            }
+            String value = idString(id);
+            if (value != null) {
+                observedBlocks.add(value);
+            }
+            return value;
+        } catch (RuntimeException | LinkageError exception) {
+            warnOnce("block-id", exception);
+            return null;
+        }
+    }
+
+    @Override
+    public boolean placeBlock(String namespacedId, Location location) {
+        if (!available() || !validId(namespacedId) || !validLocation(location)) {
+            return false;
+        }
+        try {
+            Object result = invokeStatic(blocksApi, "place", location, key(namespacedId), true);
+            if (Boolean.TRUE.equals(result)) {
+                observedBlocks.add(namespacedId);
+                return true;
+            }
+            return false;
+        } catch (RuntimeException | LinkageError exception) {
+            warnOnce("block-place", exception);
+            return false;
+        }
+    }
+
+    @Override
+    public boolean removeBlock(Block block) {
+        if (!available() || block == null) {
+            return false;
+        }
+        try {
+            return Boolean.TRUE.equals(invokeStatic(blocksApi, "remove", block));
+        } catch (RuntimeException | LinkageError exception) {
+            warnOnce("block-remove", exception);
+            return false;
+        }
+    }
+
+    @Override
+    public List<ItemStack> blockLoot(Block block, ItemStack tool, boolean includeSelf) {
+        String id = blockId(block);
+        if (id == null) {
+            return List.of();
+        }
+        // CraftEngine's stable API intentionally couples loot generation to authoritative removal.
+        // Guessing here could mint a second drop, so only the explicitly requested self item is safe.
+        ItemStack self = includeSelf ? buildItem(id, 1) : null;
+        return self == null ? List.of() : List.of(self);
+    }
+
+    @Override
+    public boolean isFurniture(Entity entity) {
+        if (!available() || furnitureApi == null || entity == null) {
+            return false;
+        }
+        try {
+            return Boolean.TRUE.equals(invokeStatic(furnitureApi, "isFurniture", entity));
+        } catch (RuntimeException | LinkageError exception) {
+            warnOnce("furniture-detect", exception);
+            return false;
+        }
+    }
+
+    @Override
+    public String furnitureId(Entity entity) {
+        if (!isFurniture(entity)) {
+            return null;
+        }
+        try {
+            Object furniture = invokeLoadedFurniture(entity);
+            String value = idString(invokeFirst(furniture, "id"));
+            if (value != null) {
+                observedFurniture.add(value);
+            }
+            return value;
+        } catch (RuntimeException | LinkageError exception) {
+            warnOnce("furniture-id", exception);
+            return null;
+        }
+    }
+
+    @Override
+    public Entity placeFurniture(String namespacedId, Location location) {
+        if (!available() || furnitureApi == null || !validId(namespacedId) || !validLocation(location)) {
+            return null;
+        }
+        try {
+            Object furniture = invokeStatic(furnitureApi, "place", location, key(namespacedId));
+            Object bukkitEntity = invokeFirst(
+                    furniture, "getBukkitEntity", "bukkitEntity", "baseEntity", "getEntity");
+            if (bukkitEntity instanceof Entity entity) {
+                observedFurniture.add(namespacedId);
+                return entity;
+            }
+            return null;
+        } catch (RuntimeException | LinkageError exception) {
+            warnOnce("furniture-place", exception);
+            return null;
+        }
+    }
+
+    @Override
+    public boolean removeFurniture(Entity entity, boolean dropLoot) {
+        if (!isFurniture(entity)) {
+            return false;
+        }
+        try {
+            Object result = invokeStatic(furnitureApi, "remove", entity, dropLoot, true);
+            return result == null || Boolean.TRUE.equals(result);
+        } catch (RuntimeException | LinkageError exception) {
+            warnOnce("furniture-remove", exception);
+            return false;
+        }
+    }
+
+    @Override
+    public String imageText(String namespacedId) {
+        Object image = image(namespacedId);
+        if (image == null) {
+            return null;
+        }
+        try {
+            Object codepoint = invokeInstance(image, "codepointAt", 0, 0);
+            if (codepoint instanceof Integer integer && Character.isValidCodePoint(integer)) {
+                return new String(Character.toChars(integer));
+            }
+        } catch (RuntimeException | LinkageError exception) {
+            warnOnce("image-text", exception);
+        }
+        return null;
+    }
+
+    @Override
+    public Component imageComponent(String namespacedId) {
+        Object image = image(namespacedId);
+        if (image == null) {
+            return null;
+        }
+        try {
+            Object component = invokeInstance(image, "componentAt", 0, 0);
+            return component instanceof Component adventure ? adventure : null;
+        } catch (RuntimeException | LinkageError exception) {
+            warnOnce("image-component", exception);
+            return null;
+        }
+    }
+
+    private Object image(String namespacedId) {
+        if (!available() || imagesApi == null || !validId(namespacedId)) {
+            return null;
+        }
+        try {
+            return invokeStatic(imagesApi, "byId", key(namespacedId));
+        } catch (RuntimeException | LinkageError exception) {
+            warnOnce("image-lookup", exception);
+            return null;
+        }
+    }
+
+    private Object itemDefinition(String namespacedId) {
+        if (ReflectionSupport.hasMethod(itemsApi, "byId", 1)) {
+            try {
+                return invokeStatic(itemsApi, "byId", namespacedId);
+            } catch (ReflectionSupport.BridgeAccessException ignored) {
+                return invokeStatic(itemsApi, "byId", key(namespacedId));
+            }
+        }
+        return null;
+    }
+
+    private Object invokeLoadedFurniture(Entity entity) {
+        for (String method : List.of(
+                "getLoadedFurnitureByMetaEntity", "getLoadedFurnitureByBaseEntity")) {
+            try {
+                Object value = invokeStatic(furnitureApi, method, entity);
+                if (value != null) {
+                    return value;
+                }
+            } catch (ReflectionSupport.BridgeAccessException ignored) {
+                // Try another generation's accessor.
+            }
+        }
+        return null;
+    }
+
+    private Object key(String namespacedId) {
+        try {
+            return invokeStatic(keyClass, "of", namespacedId);
+        } catch (ReflectionSupport.BridgeAccessException exception) {
+            return invokeStatic(keyClass, "from", namespacedId);
+        }
+    }
+
+    private Set<String> readRegistry(Class<?> api, String method, String capability) {
+        if (api == null) {
+            return Set.of();
+        }
+        try {
+            Object value = invokeStatic(api, method);
+            if (!(value instanceof Map<?, ?> map)) {
+                return Set.of();
+            }
+            LinkedHashSet<String> ids = new LinkedHashSet<>();
+            for (Object key : map.keySet()) {
+                String id = idString(key);
+                if (id != null) {
+                    ids.add(id);
+                }
+            }
+            return Collections.unmodifiableSet(ids);
+        } catch (RuntimeException | LinkageError exception) {
+            warnOnce("registry-" + capability, exception);
+            return Set.of();
+        }
+    }
+
+    private static Set<String> mergeRegistry(Set<String> registry, Set<String> observed) {
+        if (observed.isEmpty()) {
+            return registry;
+        }
+        LinkedHashSet<String> merged = new LinkedHashSet<>(registry);
+        merged.addAll(observed);
+        return Collections.unmodifiableSet(merged);
+    }
+
+    private Class<?> load(String name, boolean required) {
+        try {
+            return Class.forName(name, false, classLoader);
+        } catch (ClassNotFoundException | LinkageError exception) {
+            if (required) {
+                logger.log(Level.SEVERE, "Required CraftEngine API class is unavailable: " + name, exception);
+            }
+            return null;
+        }
+    }
+
+    private void warnOnce(String capability, Throwable exception) {
+        if (!warnedCapabilities.add(capability)) {
+            return;
+        }
+        String message = "CraftEngine capability is unavailable; failing closed: " + capability;
+        if (exception == null) {
+            logger.warning(message);
+        } else {
+            logger.log(Level.WARNING, message + " (" + exception.getClass().getSimpleName() + ')', exception);
+        }
+    }
+
+    private static String idString(Object id) {
+        if (id == null) {
+            return null;
+        }
+        String value = id.toString();
+        return validId(value) ? value : null;
+    }
+
+    private static boolean validId(String value) {
+        if (value == null || value.length() > 256) {
+            return false;
+        }
+        int colon = value.indexOf(':');
+        return colon > 0 && colon < value.length() - 1 && value.indexOf(':', colon + 1) < 0;
+    }
+
+    private static boolean validLocation(Location location) {
+        return location != null
+                && location.getWorld() != null
+                && Double.isFinite(location.getX())
+                && Double.isFinite(location.getY())
+                && Double.isFinite(location.getZ());
+    }
+}

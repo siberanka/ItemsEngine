@@ -1,0 +1,4 @@
+schema-version: 1
+
+# Safety behavior is intentionally not configurable: unknown data always fails closed,
+# and each unavailable capability is warned about at most once.
