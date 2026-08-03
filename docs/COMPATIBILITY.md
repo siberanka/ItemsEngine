@@ -14,6 +14,9 @@ ItemsEngine targets ItemsAdder API `4.0.18-beta-10` at the binary boundary and c
 | Block loot | Partial | No speculative CraftEngine loot execution; optional self item only where safe |
 | Furniture registry/place/remove/identify | Supported | Delegated to CraftEngine Bukkit furniture APIs |
 | Font images | Supported | CraftEngine image glyph text and Adventure components |
+| `%img_*%` placeholders | Supported | Namespaced/unique short image IDs and `offset_-8192..8192`; exact PlaceholderAPI and inline ItemsAdder spellings |
+| `%itemsadder_*%` information | Supported | Bounded immutable registry/item/image snapshots, newline/space, and region-owned hand reads |
+| `%iaplayerstat_*%` | Partial | Reads existing numeric `itemsadder:<stat>` or `itemsengine:iaplayerstat_<stat>` player PDC data; CraftEngine has no authoritative ItemsAdder stat store |
 | Load/reload events | Supported | First-load and load-data events follow CraftEngine readiness/reload |
 | Block events | Supported | Place, break, and interact; cancellation propagates back |
 | Furniture events | Supported | Attempt-place, placed, break, and interact; cancellation propagates back |
@@ -30,10 +33,11 @@ ItemsEngine targets ItemsAdder API `4.0.18-beta-10` at the binary boundary and c
 - Paper/Folia: no Bukkit scheduler calls are used for delayed startup; global-region scheduling is used.
 - CraftEngine: 26.7.4 is runtime verified. Reflection spellings cover known API transitions from the late `0.0.x` line (`buildItemStack`, key-based lookup) through the `26.x` line (`buildBukkitItem`, string lookup). Older versions are best effort until present in the CI runtime matrix.
 - ItemsAdder: every class and every public/protected method in `beer.devs:itemsadder-api:4.0.18-beta-10` is ASM-compared during every build. Binary compatibility does not imply behavioral parity; neutral stubs remain explicit for features CraftEngine cannot represent.
+- PlaceholderAPI: optional. 2.12.3 is the tested baseline because it fixes Paper 26.2 version parsing; no eCloud expansion is required.
 
 ## Threading contract
 
-ItemsEngine never moves a caller's block/entity operation to another region. Calls that read or mutate a location must already run on that location's owning thread, exactly as required by Paper/Folia. Registry snapshots are immutable and safe to read concurrently. Item results are cloned so consumers never share mutable authoritative state.
+ItemsEngine never moves a caller's block/entity operation to another region. Calls that read or mutate a location must already run on that location's owning thread, exactly as required by Paper/Folia. Registry and placeholder metadata snapshots are immutable and safe to read concurrently. Player placeholders read inventory/PDC data only when the current Folia region owns that online player. Item results are cloned so consumers never share mutable authoritative state.
 
 ## Explicit non-goals
 

@@ -5,6 +5,8 @@ Research date: 2026-08-03 (Europe/Istanbul). Primary sources were preferred; sea
 | Topic | Primary source | Finding used by the design |
 |---|---|---|
 | ItemsAdder API | [LoneDev6/API-ItemsAdder](https://github.com/LoneDev6/API-ItemsAdder), [Maven Central artifact](https://central.sonatype.com/artifact/beer.devs/itemsadder-api/4.0.18-beta-10) | Current reference is `4.0.18-beta-10`; release ABI is compared from bytecode rather than copied implementation code |
+| ItemsAdder font placeholders | [Official font-image guide](https://itemsadder.devs.beer/adding-content/font-images/font-images) | Documents `:image:`, `:offset_N:`, `%img_NAME%`, and `%img_offset_N%`; ItemsEngine preserves these spellings |
+| ItemsAdder player stats | [Official custom-player-stat guide](https://itemsadder.devs.beer/other/custom-player-stats) | IA stats are an ItemsAdder-owned store; ItemsEngine only returns an actually present compatible PDC value and never invents one |
 | CraftEngine API | [Xiao-MoMi/craft-engine](https://github.com/Xiao-MoMi/craft-engine) | Stable Bukkit API lives under `net.momirealms.craftengine.bukkit.api`; old/new item builders and lookup descriptors differ |
 | CraftEngine distribution | [Modrinth 26.7.4](https://modrinth.com/plugin/craftengine/version/26.7.4) | 26.7.4 declares Paper and Folia support across 1.21.x and 26.2 |
 | Paper provider alias | [Paper plugin.yml documentation](https://docs.papermc.io/paper/dev/plugin-yml/) | `provides` supplies an alternative dependency/plugin name |
@@ -13,6 +15,7 @@ Research date: 2026-08-03 (Europe/Istanbul). Primary sources were preferred; sea
 | Server artifacts | [Paper downloads service](https://docs.papermc.io/misc/downloads-service/) | CI resolves official channels and verifies supplied SHA-256 before execution |
 | SBOM | [CycloneDX Gradle plugin](https://github.com/CycloneDX/cyclonedx-gradle-plugin) | Release produces CycloneDX 1.6 JSON/XML from compile dependencies |
 | Dependency advisories | [OSV-Scanner](https://github.com/google/osv-scanner) | Checkstyle was raised to 13.8.0 and vulnerable build-only transitive versions were constrained; v2.4.0 then reported no known issues in the lockfile |
+| PlaceholderAPI | [Internal expansion guide](https://wiki.placeholderapi.com/developers/creating-a-placeholderexpansion/), [2.12.3 release](https://github.com/PlaceholderAPI/PlaceholderAPI/releases/tag/2.12.3) | Persistent internal expansions avoid a separate eCloud download; 2.12.3 fixes Paper 26.2 version parsing and is checksum-pinned as `fde03259...a437` in smoke tests |
 
 ## Runtime evidence
 
@@ -25,7 +28,7 @@ Clean isolated servers were created from checksum-addressed PaperMC artifacts. C
 | Paper 26.2 | stable 92 | Temurin 25.0.4 | PASS |
 | Folia 26.2 | beta 1 (no stable build existed) | Temurin 25.0.4 | PASS |
 
-An independently packaged test plugin declared `depend: [ItemsAdder]`. On Paper 1.21.11 and Folia 26.2 it resolved `getPlugin("ItemsAdder")` to ItemsEngine, observed all four non-empty registries, built a non-air sample item, and emitted `ITEMSENGINE_PROBE_OK`.
+An independently packaged test plugin declared `depend: [ItemsAdder]`. On Paper 1.21.11 and Folia 26.2 it resolved `getPlugin("ItemsAdder")` to ItemsEngine, observed all four non-empty registries, built a non-air sample item, and emitted `ITEMSENGINE_PROBE_OK`. With PlaceholderAPI 2.12.3 it also asserted registration of `img`, `iaplayerstat`, and `itemsadder`, exact image glyph equality, positive/negative offset resolution, inline/PAPI equivalence, registry counts, image Unicode/codepoint metadata, and newline output.
 
 ## Confidence and open edges
 

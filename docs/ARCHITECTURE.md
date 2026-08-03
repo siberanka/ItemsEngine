@@ -15,6 +15,8 @@ CraftEngineBridge
 CraftEngine registries and world services
 ```
 
+Placeholder flow is parallel: PlaceholderAPI calls one of the persistent internal `img`, `iaplayerstat`, or `itemsadder` expansions; `PlaceholderResolver` performs bounded parsing and reads CraftEngine through the same bridge. Inline `:image:` and `:offset_N:` text passes through `ItemsAdderText`. Registry/item/image metadata is snapshotted after CraftEngine load events so hot placeholder calls do not rebuild items.
+
 Paper's provider alias handles plugin identity and load ordering. `ItemsEngineProvider` publishes one volatile bridge instance. The public facade contains no CraftEngine implementation objects, preventing foreign classloader types from leaking to consumers.
 
 ## Why reflection is bounded
@@ -29,8 +31,9 @@ Reflection is not used to scan arbitrary internals. Unknown methods, invalid nam
 2. ItemsEngine validates configuration and constructs the CraftEngine bridge.
 3. Event adapters are registered by runtime class name, allowing optional event types to vary by CraftEngine generation.
 4. One global-region delayed task refreshes registries after dependent plugins have enabled.
-5. ItemsAdder first-load/load-data events are emitted. CraftEngine reloads refresh snapshots and emit load-data again.
-6. Disable clears the provider reference.
+5. If PlaceholderAPI is present, three internal expansions register and refresh immutable metadata snapshots.
+6. ItemsAdder first-load/load-data events are emitted. CraftEngine reloads refresh registry and placeholder snapshots, then emit load-data again.
+7. Disable unregisters expansions and clears the provider reference.
 
 ## Invariants
 
@@ -40,6 +43,8 @@ Reflection is not used to scan arbitrary internals. Unknown methods, invalid nam
 - Cancellation is copied into a translated event before dispatch and propagated back monotonically; an already-cancelled source event cannot be reopened.
 - Unsupported features do not mutate the world.
 - World access is performed on the caller's owning thread; no cross-region scheduling is hidden inside the API.
+- Unknown or ambiguous image names remain unresolved; offset input/output and registry list sizes are bounded.
+- Player placeholders access inventory/PDC only for an online player owned by the current Paper/Folia region.
 
 ## Release gates
 
