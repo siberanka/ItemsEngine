@@ -7,6 +7,8 @@ channel="${3:?build channel is required (STABLE or BETA)}"
 plugin_jar="${4:?ItemsEngine JAR is required}"
 probe_jar="${5:?integration probe JAR is required}"
 craftengine_version_id="${CRAFTENGINE_VERSION_ID:-aINSQrXC}"
+placeholderapi_version="${PLACEHOLDERAPI_VERSION:-2.12.3}"
+placeholderapi_sha256="${PLACEHOLDERAPI_SHA256:-fde03259f5af6938f3c33eeb4d814000a1adabf1d2304ce14970be81f609a437}"
 user_agent="ItemsEngine-CI/1.0 (https://github.com/siberanka/ItemsEngine)"
 work_dir="$(mktemp -d)"
 server_pid=""
@@ -42,6 +44,12 @@ mkdir -p "$work_dir/plugins"
 curl --fail --silent --show-error --location --header "User-Agent: ${user_agent}" \
   "$craftengine_url" --output "$work_dir/plugins/CraftEngine.jar"
 echo "${craftengine_sha512}  $work_dir/plugins/CraftEngine.jar" | sha512sum --check --status
+
+curl --fail --silent --show-error --location --header "User-Agent: ${user_agent}" \
+  "https://github.com/PlaceholderAPI/PlaceholderAPI/releases/download/${placeholderapi_version}/PlaceholderAPI-${placeholderapi_version}.jar" \
+  --output "$work_dir/plugins/PlaceholderAPI.jar"
+echo "${placeholderapi_sha256}  $work_dir/plugins/PlaceholderAPI.jar" \
+  | sha256sum --check --status
 
 cp "$plugin_jar" "$work_dir/plugins/ItemsEngine.jar"
 cp "$probe_jar" "$work_dir/plugins/ItemsEngineProbe.jar"
