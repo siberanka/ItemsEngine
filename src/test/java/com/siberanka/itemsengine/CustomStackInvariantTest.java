@@ -1,6 +1,7 @@
 package com.siberanka.itemsengine;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.doAnswer;
@@ -47,6 +48,15 @@ class CustomStackInvariantTest {
 
         assertEquals(1, second.getItemStack().getAmount());
         assertEquals(1, bridge.prototype.getAmount(), "authoritative prototype must stay unchanged");
+    }
+
+    @Test
+    void uniqueBareIdsResolveToCanonicalCraftEngineIdentity() {
+        CustomStack custom = CustomStack.getInstance("ruby");
+
+        assertNotNull(custom);
+        assertEquals("demo:ruby", custom.getNamespacedID());
+        assertEquals("ruby", custom.getId());
     }
 
     @Test
