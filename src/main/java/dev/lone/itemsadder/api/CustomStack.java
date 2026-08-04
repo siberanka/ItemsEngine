@@ -1,6 +1,7 @@
 package dev.lone.itemsadder.api;
 
 import com.siberanka.itemsengine.ItemsEngineProvider;
+import com.siberanka.itemsengine.RegistryIdResolver;
 import java.lang.reflect.InvocationTargetException;
 import java.util.List;
 import java.util.Map;
@@ -52,8 +53,11 @@ public class CustomStack {
     }
 
     public static CustomStack getInstance(String namespacedID) {
-        ItemStack built = ItemsEngineProvider.bridge().buildItem(namespacedID, 1);
-        return built == null ? null : new CustomStack(namespacedID, built);
+        String resolved = RegistryIdResolver.resolve(
+                ItemsEngineProvider.bridge().itemIds(), namespacedID);
+        ItemStack built = resolved == null
+                ? null : ItemsEngineProvider.bridge().buildItem(resolved, 1);
+        return built == null ? null : new CustomStack(resolved, built);
     }
 
     public ItemStack getItemStack() {

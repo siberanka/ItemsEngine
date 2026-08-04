@@ -1,6 +1,7 @@
 package dev.lone.itemsadder.api;
 
 import com.siberanka.itemsengine.ItemsEngineProvider;
+import com.siberanka.itemsengine.RegistryIdResolver;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -28,15 +29,16 @@ public class CustomBlock extends CustomStack {
     }
 
     public static boolean isInRegistry(String namespacedId) {
-        return ItemsEngineProvider.bridge().blockData(namespacedId) != null;
+        return resolveId(namespacedId) != null;
     }
 
     public static CustomBlock getInstance(String namespacedID) {
-        if (!isInRegistry(namespacedID)) {
+        String resolved = resolveId(namespacedID);
+        if (resolved == null) {
             return null;
         }
         return new CustomBlock(
-                namespacedID, ItemsEngineProvider.bridge().buildItem(namespacedID, 1), null);
+                resolved, ItemsEngineProvider.bridge().buildItem(resolved, 1), null);
     }
 
     public static CustomBlock byItemStack(ItemStack itemStack) {
@@ -70,7 +72,8 @@ public class CustomBlock extends CustomStack {
     }
 
     public static BlockData getBaseBlockData(String namespacedId) {
-        return ItemsEngineProvider.bridge().blockData(namespacedId);
+        String resolved = resolveId(namespacedId);
+        return resolved == null ? null : ItemsEngineProvider.bridge().blockData(resolved);
     }
 
     public Block getBlock() {
@@ -145,7 +148,8 @@ public class CustomBlock extends CustomStack {
         }
 
         public static boolean placeInCustomRegion(String namespacedId, Location location) {
-            return ItemsEngineProvider.bridge().placeBlock(namespacedId, location);
+            String resolved = resolveId(namespacedId);
+            return resolved != null && ItemsEngineProvider.bridge().placeBlock(resolved, location);
         }
 
         public static boolean removeFromCustomRegion(Location location) {
@@ -167,5 +171,9 @@ public class CustomBlock extends CustomStack {
 
         public static void runActionOnBlocks(
                 Chunk chunk, BiConsumer<String, Location> action) {}
+    }
+
+    private static String resolveId(String requested) {
+        return RegistryIdResolver.resolve(ItemsEngineProvider.bridge().blockIds(), requested);
     }
 }

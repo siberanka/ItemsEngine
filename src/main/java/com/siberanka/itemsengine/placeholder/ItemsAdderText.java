@@ -1,8 +1,7 @@
 package com.siberanka.itemsengine.placeholder;
 
 import com.siberanka.itemsengine.bridge.CraftEngineBridge;
-import java.util.ArrayList;
-import java.util.List;
+import com.siberanka.itemsengine.RegistryIdResolver;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -77,25 +76,7 @@ public final class ItemsAdderText {
 
     public static String resolveImageId(CraftEngineBridge bridge, String requested) {
         Objects.requireNonNull(bridge, "bridge");
-        if (requested == null || requested.isEmpty() || requested.length() > 256) {
-            return null;
-        }
-        if (requested.indexOf(':') >= 0) {
-            return bridge.imageIds().contains(requested) || bridge.imageText(requested) != null
-                    ? requested
-                    : null;
-        }
-        List<String> matches = new ArrayList<>(2);
-        String suffix = ':' + requested;
-        for (String id : bridge.imageIds()) {
-            if (id.endsWith(suffix)) {
-                matches.add(id);
-                if (matches.size() > 1) {
-                    return null;
-                }
-            }
-        }
-        return matches.size() == 1 ? matches.getFirst() : null;
+        return RegistryIdResolver.resolve(bridge.imageIds(), requested);
     }
 
     private static Integer parseInteger(String value) {

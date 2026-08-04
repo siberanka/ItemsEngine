@@ -1,6 +1,7 @@
 package dev.lone.itemsadder.api;
 
 import com.siberanka.itemsengine.ItemsEngineProvider;
+import com.siberanka.itemsengine.RegistryIdResolver;
 import java.util.Set;
 import org.bukkit.Color;
 import org.bukkit.Location;
@@ -40,8 +41,10 @@ public class CustomFurniture extends CustomStack {
     }
 
     public static CustomFurniture spawnPreciseNonSolid(String namespacedId, Location location) {
-        Entity placed = ItemsEngineProvider.bridge().placeFurniture(namespacedId, location);
-        return placed == null ? null : new CustomFurniture(namespacedId, placed);
+        String resolved = resolveId(namespacedId);
+        Entity placed = resolved == null
+                ? null : ItemsEngineProvider.bridge().placeFurniture(resolved, location);
+        return placed == null ? null : new CustomFurniture(resolved, placed);
     }
 
     public static CustomFurniture spawn(String namespacedId, Block blockLocation) {
@@ -77,16 +80,17 @@ public class CustomFurniture extends CustomStack {
     }
 
     public void replaceFurniture(String namespacedId, Color color) {
-        if (entity == null) {
+        String resolved = resolveId(namespacedId);
+        if (entity == null || resolved == null) {
             return;
         }
         Location location = entity.getLocation();
         if (ItemsEngineProvider.bridge().removeFurniture(entity, false)) {
-            Entity replacement = ItemsEngineProvider.bridge().placeFurniture(namespacedId, location);
+            Entity replacement = ItemsEngineProvider.bridge().placeFurniture(resolved, location);
             if (replacement != null) {
                 entity = replacement;
-                this.namespacedId = namespacedId;
-                this.itemStack = ItemsEngineProvider.bridge().buildItem(namespacedId, 1);
+                this.namespacedId = resolved;
+                this.itemStack = ItemsEngineProvider.bridge().buildItem(resolved, 1);
             }
         }
     }
@@ -105,5 +109,9 @@ public class CustomFurniture extends CustomStack {
 
     public Entity getEntity() {
         return entity;
+    }
+
+    private static String resolveId(String requested) {
+        return RegistryIdResolver.resolve(ItemsEngineProvider.bridge().furnitureIds(), requested);
     }
 }
