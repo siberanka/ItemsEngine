@@ -2,6 +2,18 @@
 
 All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-08-04
+
+### Added
+
+- Runtime consumer coverage for the ItemsAdder custom-block lookup contract used by anti-cheat and anti-xray integrations.
+- Exact same-asset checks for `%img_NAME%`, `:NAME:`, and the documented `%img_offset_-500%` scoreboard form.
+
+### Changed
+
+- Item, block, and furniture entry points now accept either an exact `namespace:id` or a unique bare ID, matching documented ItemsAdder usage while failing closed on ambiguity.
+- The Paper/Folia runtime matrix now places a real CraftEngine custom block, identifies it through `CustomBlock.byAlreadyPlaced` and `ItemsAdder.isCustomBlock`, removes it, and restores the original test block.
+
 ## [1.1.0] - 2026-08-03
 
 ### Added

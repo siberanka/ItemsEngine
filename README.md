@@ -49,14 +49,20 @@ Bilgi placeholder'ları: `%itemsadder_loaded%`, `%itemsadder_version%`, `%itemsa
 
 Tam ad her zaman önerilir: `%img_namespace:görsel%`. Kısa ad yalnızca tek bir kayıtla eşleşiyorsa çözümlenir; belirsiz veya bilinmeyen değerler sahte veri üretmez. Kaydırma `-8192..8192`, liste çıktıları ise güvenli boyutlarla sınırlıdır.
 
+## Anti-xray ve anti-cheat bağlantısı
+
+ItemsEngine, ItemsAdder bağlantısı kullanan anti-xray/anti-cheat eklentilerinin yaygın açık API yolunu taklit eder: `ItemsAdder` sağlayıcı adı, yükleme olayları, `CustomBlock.byAlreadyPlaced(Block)`, `ItemsAdder.isCustomBlock(Block)`, `CustomStack.byItemStack(ItemStack)` ve özel blok yerleştirme/kırma olayları CraftEngine verisine bağlanır. `CustomStack.getInstance`, `CustomBlock.getInstance` ve mobilya yerleştirme girişleri hem `namespace:id` hem de benzersiz kısa `id` kabul eder; kısa ad çakışırsa güvenli biçimde başarısız olur.
+
+Bu sözleşme gerçek Paper/Folia sunucusunda bir CraftEngine özel bloğunu yerleştirip ItemsAdder API'siyle aynı kimlikte geri okuyarak ve ardından test bloğunu kaldırıp önceki blok verisini geri yükleyerek doğrulanır. Açık kaynak RayTraceAntiXray sürümleri doğrudan ItemsAdder çağrısı içermediğinden, özel/ücretli bir sürümün yayımlanmamış iç sınıflarına uyumluluk iddia edilmez. Public ItemsAdder API kullanan bağlantılar hedeflenir.
+
 ## Doğrulanmış uyumluluk
 
 | Platform | Minecraft | Java | CraftEngine | Sonuç |
 |---|---:|---:|---:|---|
-| Paper stable | 1.21.11 build 132 | 21 | 26.7.4 | Gerçek sunucu + tüketici probe geçti |
-| Folia stable | 1.21.11 build 14 | 21 | 26.7.4 | Gerçek sunucu + registry açılışı geçti |
-| Paper stable | 26.2 build 92 | 25 | 26.7.4 | Gerçek sunucu + registry açılışı geçti |
-| Folia beta | 26.2 build 1 | 25 | 26.7.4 | Gerçek sunucu + tüketici probe geçti |
+| Paper stable | 1.21.11 build 132 | 21 | 26.7.4 | Placeholder + özel blok tüketici probu geçti |
+| Folia stable | 1.21.11 build 14 | 21 | 26.7.4 | Placeholder + özel blok tüketici probu geçti |
+| Paper stable | 26.2 build 92 | 25 | 26.7.4 | Placeholder + özel blok tüketici probu geçti |
+| Folia beta | 26.2 build 1 | 25 | 26.7.4 | Placeholder + özel blok tüketici probu geçti |
 
 Kaynak kod Java 21 bytecode üretir. Böylece 1.21.x alt sınırı korunurken Java 25 üzerinde çalışan 26.x sunucularında da aynı JAR kullanılabilir. Ayrıntılı ve dürüst özellik matrisi için [Uyumluluk belgesine](docs/COMPATIBILITY.md) bakın.
 
@@ -123,14 +129,20 @@ Information placeholders include `%itemsadder_loaded%`, `%itemsadder_version%`, 
 
 Prefer fully qualified IDs such as `%img_namespace:image%`. A short name resolves only when unique; ambiguous and unknown values fail closed. Offsets are bounded to `-8192..8192`, and registry list output is safely bounded.
 
+## Anti-xray and anti-cheat hooks
+
+ItemsEngine emulates the common public API path used by anti-xray/anti-cheat plugins with an ItemsAdder hook: the `ItemsAdder` provider identity, load events, `CustomBlock.byAlreadyPlaced(Block)`, `ItemsAdder.isCustomBlock(Block)`, `CustomStack.byItemStack(ItemStack)`, and custom block place/break events are backed by CraftEngine data. `CustomStack.getInstance`, `CustomBlock.getInstance`, and furniture placement entry points accept either `namespace:id` or a unique bare `id`; an ambiguous bare name fails closed.
+
+The contract is verified on real Paper/Folia servers by placing a CraftEngine custom block, reading back the identical ID through the ItemsAdder API, removing it, and restoring the original test block data. The public RayTraceAntiXray editions contain no direct ItemsAdder calls, so ItemsEngine does not claim compatibility with unpublished internals of a private/paid build. Integrations using the public ItemsAdder API are the supported target.
+
 ## Verified compatibility
 
 | Platform | Minecraft | Java | CraftEngine | Result |
 |---|---:|---:|---:|---|
-| Paper stable | 1.21.11 build 132 | 21 | 26.7.4 | Real server + consumer probe passed |
-| Folia stable | 1.21.11 build 14 | 21 | 26.7.4 | Real server + registry startup passed |
-| Paper stable | 26.2 build 92 | 25 | 26.7.4 | Real server + registry startup passed |
-| Folia beta | 26.2 build 1 | 25 | 26.7.4 | Real server + consumer probe passed |
+| Paper stable | 1.21.11 build 132 | 21 | 26.7.4 | Placeholder + placed-block consumer probe passed |
+| Folia stable | 1.21.11 build 14 | 21 | 26.7.4 | Placeholder + placed-block consumer probe passed |
+| Paper stable | 26.2 build 92 | 25 | 26.7.4 | Placeholder + placed-block consumer probe passed |
+| Folia beta | 26.2 build 1 | 25 | 26.7.4 | Placeholder + placed-block consumer probe passed |
 
 The project emits Java 21 bytecode, preserving the 1.21.x lower bound while allowing the same JAR to run on Java 25-based 26.x servers. See [Compatibility](docs/COMPATIBILITY.md) for the detailed, conservative feature matrix.
 

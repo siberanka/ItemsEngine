@@ -1,11 +1,14 @@
 # Research log
 
-Research date: 2026-08-03 (Europe/Istanbul). Primary sources were preferred; search results were used only to locate them.
+Research date: 2026-08-04 (Europe/Istanbul). Primary sources were preferred; search results were used only to locate them.
 
 | Topic | Primary source | Finding used by the design |
 |---|---|---|
 | ItemsAdder API | [LoneDev6/API-ItemsAdder](https://github.com/LoneDev6/API-ItemsAdder), [Maven Central artifact](https://central.sonatype.com/artifact/beer.devs/itemsadder-api/4.0.18-beta-10) | Current reference is `4.0.18-beta-10`; release ABI is compared from bytecode rather than copied implementation code |
 | ItemsAdder font placeholders | [Official font-image guide](https://itemsadder.devs.beer/adding-content/font-images/font-images) | Documents `:image:`, `:offset_N:`, `%img_NAME%`, and `%img_offset_N%`; ItemsEngine preserves these spellings |
+| ItemsAdder block API usage | [Official Java API examples](https://wiki.itemsadder.com/developers/java-api/examples/) | Documents lookup by ID or `namespace:id` and already-placed block recognition through `CustomBlock.byAlreadyPlaced` |
+| Public anti-cheat consumer | [Spartan ItemsAdder integration](https://github.com/CheatSolutions/Spartan-AntiCheat/blob/a6dcd8cd17f84067791c900783d93a92318a7e1a/src/main/java/ai/idealistic/spartan/compatibility/manual/abilities/ItemsAdder.java) | Uses `CustomBlock.byAlreadyPlaced`, `CustomStack.byItemStack`, block events, and the public ItemsAdder API rather than private implementation state |
+| RayTraceAntiXray | [Upstream](https://github.com/stonar96/RayTraceAntiXray), [PacketEvents fork](https://github.com/Alexteens24/RayTraceAntiXray) | Neither inspected public source tree contains ItemsAdder integration; compatibility claims are therefore limited to public ItemsAdder API consumers |
 | ItemsAdder player stats | [Official custom-player-stat guide](https://itemsadder.devs.beer/other/custom-player-stats) | IA stats are an ItemsAdder-owned store; ItemsEngine only returns an actually present compatible PDC value and never invents one |
 | CraftEngine API | [Xiao-MoMi/craft-engine](https://github.com/Xiao-MoMi/craft-engine) | Stable Bukkit API lives under `net.momirealms.craftengine.bukkit.api`; old/new item builders and lookup descriptors differ |
 | CraftEngine distribution | [Modrinth 26.7.4](https://modrinth.com/plugin/craftengine/version/26.7.4) | 26.7.4 declares Paper and Folia support across 1.21.x and 26.2 |
@@ -28,10 +31,10 @@ Clean isolated servers were created from checksum-addressed PaperMC artifacts. C
 | Paper 26.2 | stable 92 | Temurin 25.0.4 | PASS |
 | Folia 26.2 | beta 1 (no stable build existed) | Temurin 25.0.4 | PASS |
 
-An independently packaged test plugin declared `depend: [ItemsAdder]`. On Paper 1.21.11 and Folia 26.2 it resolved `getPlugin("ItemsAdder")` to ItemsEngine, observed all four non-empty registries, built a non-air sample item, and emitted `ITEMSENGINE_PROBE_OK`. With PlaceholderAPI 2.12.3 it also asserted registration of `img`, `iaplayerstat`, and `itemsadder`, exact image glyph equality, positive/negative offset resolution, inline/PAPI equivalence, registry counts, image Unicode/codepoint metadata, and newline output.
+An independently packaged test plugin declared `depend: [ItemsAdder]`. In all four runtime cells it resolved `getPlugin("ItemsAdder")` to ItemsEngine, observed all four non-empty registries, built a non-air sample item, and emitted `ITEMSENGINE_PROBE_OK`. With PlaceholderAPI 2.12.3 it asserted registration of `img`, `iaplayerstat`, and `itemsadder`, exact glyph equality for the unchanged short `%img_NAME%` form, matching `:NAME:` inline output, positive/negative offsets including the documented `-500` scoreboard shift, registry counts, image Unicode/codepoint metadata, and newline output. It then placed a real CraftEngine custom block on the location-owning region, recovered the identical ID through `CustomBlock.byAlreadyPlaced` and `ItemsAdder.isCustomBlock`, removed it, and restored the original block data.
 
 ## Confidence and open edges
 
-- High confidence: provider identity, current CraftEngine registries, item build/identity, startup on tested bounds.
+- High confidence: provider identity, current CraftEngine registries, item build/identity, unchanged image placeholders, public custom-block detection, startup on tested bounds.
 - Medium confidence: old CraftEngine `0.0.x` runtime behavior; method variants are deliberately covered but those binaries are not in the current server matrix.
-- Explicitly unsupported: proprietary ItemsAdder implementation internals, resource-pack hosting, custom entities/mobs, and recipe/liquid systems with no safe CraftEngine equivalent.
+- Explicitly unsupported: proprietary ItemsAdder/RayTraceAntiXray implementation internals, resource-pack hosting, custom entities/mobs, and recipe/liquid systems with no safe CraftEngine equivalent.

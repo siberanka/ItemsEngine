@@ -38,6 +38,7 @@ Reflection is not used to scan arbitrary internals. Unknown methods, invalid nam
 ## Invariants
 
 - Unknown IDs never produce vanilla fallback items.
+- Exact namespaced IDs and unique bare IDs resolve to one canonical CraftEngine identity; ambiguous bare IDs fail closed.
 - Each item build returns independent mutable state.
 - No mutable CraftEngine object is stored in a public registry collection.
 - Cancellation is copied into a translated event before dispatch and propagated back monotonically; an already-cancelled source event cannot be reopened.
@@ -45,7 +46,8 @@ Reflection is not used to scan arbitrary internals. Unknown methods, invalid nam
 - World access is performed on the caller's owning thread; no cross-region scheduling is hidden inside the API.
 - Unknown or ambiguous image names remain unresolved; offset input/output and registry list sizes are bounded.
 - Player placeholders access inventory/PDC only for an online player owned by the current Paper/Folia region.
+- Anti-xray-style block detection is a read-through to CraftEngine's already-placed block state; no parallel block index or stale cache is maintained.
 
 ## Release gates
 
-The release workflow requires compilation, Checkstyle, JUnit, a complete reference-JAR class/method ASM ABI comparison, reproducible JAR settings, CycloneDX SBOM generation, four Paper/Folia startup jobs, and the external consumer probe. CodeQL runs independently on pushes, pull requests, and a schedule. Byte-for-byte reproducibility is also checked before a release candidate is tagged.
+The release workflow requires compilation, Checkstyle, JUnit, a complete reference-JAR class/method ASM ABI comparison, reproducible JAR settings, CycloneDX SBOM generation, four Paper/Folia startup jobs, and the external consumer probe. The probe verifies unchanged short `%img_NAME%`/`:NAME:` syntax, pixel offsets, provider identity, and a region-owned CraftEngine placed-block round trip through the ItemsAdder API. CodeQL runs independently on pushes, pull requests, and a schedule. Byte-for-byte reproducibility is also checked before a release candidate is tagged.
