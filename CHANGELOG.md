@@ -2,6 +2,19 @@
 
 All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-08-04
+
+### Added
+
+- CraftEngine `emoji:` IDs are exposed as ItemsAdder font images, including exact and unique bare `%img_*%` and inline `:name:` forms.
+- Direct CraftEngine sprite cells can be addressed as `%img_namespace:sheet:row:column%` or `:namespace:sheet:row:column:` without expanding the registry.
+- Bounded parser tests cover valid, malformed, negative, oversized, and over-segmented sprite references.
+
+### Changed
+
+- Runtime placeholder coverage now proves that the emoji alias, namespaced/bare ItemsAdder placeholder, direct sprite cell, and both inline forms resolve to the same CraftEngine asset on all four Paper/Folia cells.
+- The font-image registry now includes both CraftEngine images and emoji aliases; current default-pack runtime count changes from 55 to 71.
+
 ## [1.2.0] - 2026-08-04
 
 ### Added
