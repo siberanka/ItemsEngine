@@ -13,8 +13,8 @@ ItemsEngine targets ItemsAdder API `4.0.18-beta-10` at the binary boundary and c
 | Block registry/data/place/remove | Supported | Delegated to CraftEngine with exact or unique bare IDs; calls must obey the owning Paper/Folia region thread |
 | Block loot | Partial | No speculative CraftEngine loot execution; optional self item only where safe |
 | Furniture registry/place/remove/identify | Supported | Delegated to CraftEngine Bukkit furniture APIs |
-| Font images | Supported | CraftEngine image glyph text and Adventure components |
-| `%img_*%` placeholders | Supported | Namespaced/unique short image IDs and `offset_-8192..8192`; exact PlaceholderAPI and inline ItemsAdder spellings |
+| Font images and emoji aliases | Supported | CraftEngine image glyph text/components plus `emoji:` IDs mapped back to their authoritative image/sprite cell |
+| `%img_*%` placeholders | Supported | Namespaced/unique short image or emoji IDs, bounded direct sprite cells, and `offset_-8192..8192`; exact PlaceholderAPI and inline ItemsAdder spellings |
 | `%itemsadder_*%` information | Supported | Bounded immutable registry/item/image snapshots, newline/space, and region-owned hand reads |
 | `%iaplayerstat_*%` | Partial | Reads existing numeric `itemsadder:<stat>` or `itemsengine:iaplayerstat_<stat>` player PDC data; CraftEngine has no authoritative ItemsAdder stat store |
 | Load/reload events | Supported | First-load and load-data events follow CraftEngine readiness/reload |
@@ -35,6 +35,7 @@ ItemsEngine targets ItemsAdder API `4.0.18-beta-10` at the binary boundary and c
 - CraftEngine: 26.7.4 is runtime verified. Reflection spellings cover known API transitions from the late `0.0.x` line (`buildItemStack`, key-based lookup) through the `26.x` line (`buildBukkitItem`, string lookup). Older versions are best effort until present in the CI runtime matrix.
 - ItemsAdder: every class and every public/protected method in `beer.devs:itemsadder-api:4.0.18-beta-10` is ASM-compared during every build. Binary compatibility does not imply behavioral parity; neutral stubs remain explicit for features CraftEngine cannot represent.
 - PlaceholderAPI: optional. 2.12.3 is the tested baseline because it fixes Paper 26.2 version parsing; no eCloud expansion is required.
+- Lands theme tags: `<t:decoration>...</t>` and related `<t:...>` forms belong to Lands, not ItemsAdder. They remain under the Lands/scoreboard formatter's ownership.
 - RayTraceAntiXray: the inspected public upstream and PacketEvents fork do not call ItemsAdder. ItemsEngine supports consumers that use ItemsAdder's public block/item API, but cannot guarantee unpublished proprietary reflection or NMS hooks.
 
 ## Threading contract

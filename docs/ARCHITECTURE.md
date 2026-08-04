@@ -15,7 +15,7 @@ CraftEngineBridge
 CraftEngine registries and world services
 ```
 
-Placeholder flow is parallel: PlaceholderAPI calls one of the persistent internal `img`, `iaplayerstat`, or `itemsadder` expansions; `PlaceholderResolver` performs bounded parsing and reads CraftEngine through the same bridge. Inline `:image:` and `:offset_N:` text passes through `ItemsAdderText`. Registry/item/image metadata is snapshotted after CraftEngine load events so hot placeholder calls do not rebuild items.
+Placeholder flow is parallel: PlaceholderAPI calls one of the persistent internal `img`, `iaplayerstat`, or `itemsadder` expansions; `PlaceholderResolver` performs bounded parsing and reads CraftEngine through the same bridge. Inline `:image:` and `:offset_N:` text passes through `ItemsAdderText`. At refresh, CraftEngine's rendered emoji glyphs are matched once against its bounded image/sprite cells; the resulting immutable aliases keep placeholder calls off reflection-heavy scans. Registry/item/image metadata is snapshotted after CraftEngine load events so hot placeholder calls do not rebuild items.
 
 Paper's provider alias handles plugin identity and load ordering. `ItemsEngineProvider` publishes one volatile bridge instance. The public facade contains no CraftEngine implementation objects, preventing foreign classloader types from leaking to consumers.
 
@@ -45,9 +45,10 @@ Reflection is not used to scan arbitrary internals. Unknown methods, invalid nam
 - Unsupported features do not mutate the world.
 - World access is performed on the caller's owning thread; no cross-region scheduling is hidden inside the API.
 - Unknown or ambiguous image names remain unresolved; offset input/output and registry list sizes are bounded.
+- Emoji aliases always point to an already loaded CraftEngine image cell; no glyph or codepoint is invented.
 - Player placeholders access inventory/PDC only for an online player owned by the current Paper/Folia region.
 - Anti-xray-style block detection is a read-through to CraftEngine's already-placed block state; no parallel block index or stale cache is maintained.
 
 ## Release gates
 
-The release workflow requires compilation, Checkstyle, JUnit, a complete reference-JAR class/method ASM ABI comparison, reproducible JAR settings, CycloneDX SBOM generation, four Paper/Folia startup jobs, and the external consumer probe. The probe verifies unchanged short `%img_NAME%`/`:NAME:` syntax, pixel offsets, provider identity, and a region-owned CraftEngine placed-block round trip through the ItemsAdder API. CodeQL runs independently on pushes, pull requests, and a schedule. Byte-for-byte reproducibility is also checked before a release candidate is tagged.
+The release workflow requires compilation, Checkstyle, JUnit, a complete reference-JAR class/method ASM ABI comparison, reproducible JAR settings, CycloneDX SBOM generation, four Paper/Folia startup jobs, and the external consumer probe. The probe verifies unchanged short `%img_NAME%`/`:NAME:` syntax, emoji aliases and their direct sprite cells, pixel offsets, provider identity, and a region-owned CraftEngine placed-block round trip through the ItemsAdder API. CodeQL runs independently on pushes, pull requests, and a schedule. Byte-for-byte reproducibility is also checked before a release candidate is tagged.
