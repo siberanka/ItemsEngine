@@ -62,4 +62,13 @@ class ItemsAdderTextTest {
         assertNull(ItemsAdderText.resolveImageId(bridge, "logo"));
         assertEquals(":logo:", ItemsAdderText.replaceInline(bridge, ":logo:"));
     }
+
+    @Test
+    void resolvesExactCraftEngineSpriteCellWithoutExpandingTheRegistry() {
+        when(bridge.imageIds()).thenReturn(Set.of("demo:sheet"));
+        when(bridge.imageText("demo:sheet:2:3")).thenReturn("sprite-cell");
+
+        assertEquals("sprite-cell", ItemsAdderText.imagePlaceholder(bridge, "demo:sheet:2:3"));
+        assertEquals("sprite-cell", ItemsAdderText.replaceInline(bridge, ":demo:sheet:2:3:"));
+    }
 }

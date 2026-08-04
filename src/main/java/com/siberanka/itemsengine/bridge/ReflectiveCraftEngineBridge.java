@@ -30,6 +30,7 @@ public final class ReflectiveCraftEngineBridge implements CraftEngineBridge {
     private static final String API_PREFIX = "net.momirealms.craftengine.bukkit.api.";
     private static final int MAX_STACK_AMOUNT = 99;
     private static final int MAX_PIXEL_OFFSET = 8_192;
+    private static final int MAX_INDEXED_SPRITE_CELLS = 262_144;
 
     private final Logger logger;
     private final Plugin craftEngine;
@@ -48,7 +49,7 @@ public final class ReflectiveCraftEngineBridge implements CraftEngineBridge {
     private volatile Set<String> itemIds = Set.of();
     private volatile Set<String> blockIds = Set.of();
     private volatile Set<String> furnitureIds = Set.of();
-    private volatile Set<String> imageIds = Set.of();
+    private volatile ImageSnapshot imageSnapshot = new ImageSnapshot(Set.of(), Map.of(), Set.of());
 
     public ReflectiveCraftEngineBridge(Plugin craftEngine, Logger logger) {
         this.craftEngine = Objects.requireNonNull(craftEngine, "craftEngine");
@@ -80,13 +81,18 @@ public final class ReflectiveCraftEngineBridge implements CraftEngineBridge {
         blockIds = mergeRegistry(readRegistry(blocksApi, "loadedBlocks", "blocks"), observedBlocks);
         furnitureIds = mergeRegistry(
                 readRegistry(furnitureApi, "loadedFurniture", "furniture"), observedFurniture);
-        imageIds = readRegistry(imagesApi, "loadedImages", "images");
+        Set<String> refreshedImages = readRegistry(imagesApi, "loadedImages", "images");
+        Map<String, ImageReference> refreshedEmojis = readEmojiImages();
+        LinkedHashSet<String> visibleImages = new LinkedHashSet<>(refreshedImages);
+        visibleImages.addAll(refreshedEmojis.keySet());
+        imageSnapshot = new ImageSnapshot(
+                refreshedImages, refreshedEmojis, Collections.unmodifiableSet(visibleImages));
     }
 
     @Override public Set<String> itemIds() { return itemIds; }
     @Override public Set<String> blockIds() { return blockIds; }
     @Override public Set<String> furnitureIds() { return furnitureIds; }
-    @Override public Set<String> imageIds() { return imageIds; }
+    @Override public Set<String> imageIds() { return imageSnapshot.visibleIds(); }
 
     @Override
     public String itemId(ItemStack itemStack) {
@@ -293,12 +299,13 @@ public final class ReflectiveCraftEngineBridge implements CraftEngineBridge {
 
     @Override
     public String imageText(String namespacedId) {
-        Object image = image(namespacedId);
-        if (image == null) {
+        ImageTarget target = imageTarget(namespacedId);
+        if (target == null) {
             return null;
         }
         try {
-            Object codepoint = invokeInstance(image, "codepointAt", 0, 0);
+            Object codepoint = invokeInstance(
+                    target.image(), "codepointAt", target.row(), target.column());
             if (codepoint instanceof Integer integer && Character.isValidCodePoint(integer)) {
                 return new String(Character.toChars(integer));
             }
@@ -310,12 +317,13 @@ public final class ReflectiveCraftEngineBridge implements CraftEngineBridge {
 
     @Override
     public Component imageComponent(String namespacedId) {
-        Object image = image(namespacedId);
-        if (image == null) {
+        ImageTarget target = imageTarget(namespacedId);
+        if (target == null) {
             return null;
         }
         try {
-            Object component = invokeInstance(image, "componentAt", 0, 0);
+            Object component = invokeInstance(
+                    target.image(), "componentAt", target.row(), target.column());
             if (component instanceof Component adventure) {
                 return adventure;
             }
@@ -332,17 +340,18 @@ public final class ReflectiveCraftEngineBridge implements CraftEngineBridge {
 
     @Override
     public ImageMetadata imageMetadata(String namespacedId) {
-        Object image = image(namespacedId);
-        if (image == null) {
+        ImageTarget target = imageTarget(namespacedId);
+        if (target == null) {
             return null;
         }
         try {
+            Object image = target.image();
             Object bitmap = optionalInvoke(image, "image");
             if (bitmap == null) {
                 bitmap = image;
             }
             return new ImageMetadata(
-                    optionalInt(image, "codepointAt", -1, 0, 0),
+                    optionalInt(image, "codepointAt", -1, target.row(), target.column()),
                     optionalInt(bitmap, "height", 0),
                     optionalInt(bitmap, "ascent", 0),
                     optionalInt(bitmap, "rows", 0),
@@ -375,16 +384,94 @@ public final class ReflectiveCraftEngineBridge implements CraftEngineBridge {
         }
     }
 
-    private Object image(String namespacedId) {
-        if (!available() || imagesApi == null || !validId(namespacedId)) {
+    private ImageTarget imageTarget(String requested) {
+        if (!available() || imagesApi == null) {
+            return null;
+        }
+        ImageSnapshot snapshot = imageSnapshot;
+        ImageReference reference;
+        if (validId(requested) && !snapshot.directIds().contains(requested)) {
+            reference = snapshot.emojiImages().get(requested);
+        } else {
+            reference = ImageReference.parse(requested);
+        }
+        if (reference == null) {
             return null;
         }
         try {
-            return invokeStatic(imagesApi, "byId", key(namespacedId));
+            Object image = invokeStatic(imagesApi, "byId", key(reference.imageId()));
+            return image == null ? null : new ImageTarget(image, reference.row(), reference.column());
         } catch (RuntimeException | LinkageError exception) {
             warnOnce("image-lookup", exception);
             return null;
         }
+    }
+
+    private Map<String, ImageReference> readEmojiImages() {
+        if (craftEngineRuntime == null) {
+            return Map.of();
+        }
+        try {
+            Object runtime = invokeStatic(craftEngineRuntime, "instance");
+            Object fontManager = invokeFirst(runtime, "fontManager");
+            Object value = invokeInstance(fontManager, "emojis");
+            if (!(value instanceof Map<?, ?> map)) {
+                return Map.of();
+            }
+            Map<String, ImageReference> renderedReferences = renderedImageReferences();
+            Map<String, ImageReference> aliases = new java.util.LinkedHashMap<>();
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                String id = idString(entry.getKey());
+                Object imageValue = optionalInvoke(entry.getValue(), "emojiImage");
+                String renderedImage = imageValue instanceof String string ? string : null;
+                // Older generations retained the source reference; current CraftEngine stores
+                // the rendered MiniMessage glyph. Cover both without parsing third-party markup.
+                ImageReference reference = ImageReference.parse(renderedImage);
+                if (reference == null) {
+                    reference = renderedReferences.get(renderedImage);
+                }
+                if (id != null && reference != null) {
+                    aliases.put(id, reference);
+                }
+            }
+            return Collections.unmodifiableMap(aliases);
+        } catch (RuntimeException | LinkageError exception) {
+            warnOnce("registry-emojis", exception);
+            return Map.of();
+        }
+    }
+
+    private Map<String, ImageReference> renderedImageReferences() {
+        Object loaded = invokeStatic(imagesApi, "loadedImages");
+        if (!(loaded instanceof Map<?, ?> images)) {
+            return Map.of();
+        }
+        Map<String, ImageReference> references = new java.util.HashMap<>();
+        int indexedCells = 0;
+        for (Map.Entry<?, ?> entry : images.entrySet()) {
+            String id = idString(entry.getKey());
+            Object image = entry.getValue();
+            Object bitmap = optionalInvoke(image, "image");
+            if (bitmap == null) {
+                bitmap = image;
+            }
+            int rows = optionalInt(bitmap, "rows", 1);
+            int columns = optionalInt(bitmap, "columns", 1);
+            if (id == null || rows < 1 || columns < 1
+                    || (long) rows * columns > MAX_INDEXED_SPRITE_CELLS - indexedCells) {
+                continue;
+            }
+            for (int row = 0; row < rows; row++) {
+                for (int column = 0; column < columns; column++) {
+                    Object rendered = optionalInvoke(image, "miniMessageAt", row, column);
+                    if (rendered instanceof String text) {
+                        references.putIfAbsent(text, new ImageReference(id, row, column));
+                    }
+                }
+            }
+            indexedCells += rows * columns;
+        }
+        return references;
     }
 
     private static Object optionalInvoke(Object receiver, String method, Object... arguments) {
@@ -518,4 +605,11 @@ public final class ReflectiveCraftEngineBridge implements CraftEngineBridge {
                 && Double.isFinite(location.getY())
                 && Double.isFinite(location.getZ());
     }
+
+    private record ImageTarget(Object image, int row, int column) {}
+
+    private record ImageSnapshot(
+            Set<String> directIds,
+            Map<String, ImageReference> emojiImages,
+            Set<String> visibleIds) {}
 }

@@ -51,6 +51,22 @@ public final class ItemsEngineProbe extends JavaPlugin {
         require(!furniture.isEmpty(), "furniture registry is empty");
         require(!images.isEmpty(), "image registry is empty");
 
+        String emojiId = "default:emoji_smiley";
+        require(images.contains(emojiId), "CraftEngine emoji alias is absent: " + emojiId);
+        FontImageWrapper emoji = FontImageWrapper.instance(emojiId);
+        require(emoji != null && emoji.getString() != null,
+                "CraftEngine emoji alias cannot be read as an ItemsAdder font image");
+        String emojiGlyph = parse("%img_" + emojiId + '%');
+        require(emoji.getString().equals(emojiGlyph), "emoji alias img placeholder differs from API");
+        require(emojiGlyph.equals(parse("%img_emoji_smiley%")),
+                "bare emoji alias img placeholder differs from namespaced form");
+        require(emojiGlyph.equals(parse("%img_default:emojis:0:0%")),
+                "sprite-cell img placeholder differs from its CraftEngine emoji alias");
+        require(emojiGlyph.equals(FontImageWrapper.replaceFontImages(":emoji_smiley:")),
+                "inline ItemsAdder emoji alias differs from PlaceholderAPI output");
+        require(emojiGlyph.equals(FontImageWrapper.replaceFontImages(":default:emojis:0:0:")),
+                "inline CraftEngine sprite cell differs from its emoji alias");
+
         String sampleId = uniqueBareCandidate(items);
         require(sampleId != null, "item registry has no unique bare ID");
         CustomStack sample = CustomStack.getInstance(sampleId);
@@ -173,6 +189,7 @@ public final class ItemsEngineProbe extends JavaPlugin {
                 + " items=" + items.size() + " blocks=" + blocks.size()
                 + " furniture=" + furniture.size() + " images=" + images.size()
                 + " placeholders=img,iaplayerstat,itemsadder"
+                + " emoji=default:emoji_smiley sprite=default:emojis:0:0"
                 + " antiXray=placed-block-roundtrip"
                 + " item=" + sampleId + " block=" + blockId + " image=" + imageId);
         Bukkit.shutdown();

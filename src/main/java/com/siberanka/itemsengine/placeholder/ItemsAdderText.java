@@ -12,7 +12,7 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 public final class ItemsAdderText {
     private static final int MAX_INPUT_LENGTH = 32_768;
     private static final Pattern INLINE_TOKEN = Pattern.compile(
-            ":([a-z0-9_.-]+(?::[a-z0-9_./-]+)?):", Pattern.CASE_INSENSITIVE);
+            ":([a-z0-9_.-]+(?::[a-z0-9_./-]+){0,3}):", Pattern.CASE_INSENSITIVE);
     private static final String OFFSET_PREFIX = "offset_";
 
     private ItemsAdderText() {}
@@ -76,7 +76,14 @@ public final class ItemsAdderText {
 
     public static String resolveImageId(CraftEngineBridge bridge, String requested) {
         Objects.requireNonNull(bridge, "bridge");
-        return RegistryIdResolver.resolve(bridge.imageIds(), requested);
+        String registered = RegistryIdResolver.resolve(bridge.imageIds(), requested);
+        if (registered != null) {
+            return registered;
+        }
+        // Sprite cells are addressable but are not expanded into an unbounded registry.
+        return requested != null && requested.indexOf(':') > 0 && bridge.imageText(requested) != null
+                ? requested
+                : null;
     }
 
     private static Integer parseInteger(String value) {
