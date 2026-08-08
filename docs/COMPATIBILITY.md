@@ -15,7 +15,7 @@ ItemsEngine targets ItemsAdder API `4.0.18-beta-10` at the binary boundary and c
 | Furniture registry/place/remove/identify | Supported | Delegated to CraftEngine Bukkit furniture APIs |
 | Font images and emoji aliases | Supported | CraftEngine image glyph text/components plus `emoji:` IDs mapped back to their authoritative image/sprite cell |
 | `%img_*%` placeholders | Supported | Namespaced/unique short image or emoji IDs, bounded direct sprite cells, and `offset_-8192..8192`; exact PlaceholderAPI and inline ItemsAdder spellings |
-| Packet-wide inline text | Supported on verified CraftEngine | `:image:`, `:offset_N:`, `<image:...>`, `<shift:N>`, passive `<!i>`/`<i>` formatting, and documented IA text effects in CraftEngine-intercepted chat, actionbar, title, bossbar, GUI, TAB header/footer and display names, score/objective, and team components |
+| Packet-wide inline text | Supported | `:image:`, `:offset_N:`, `<image:...>`, `<shift:N>`, passive `<!i>`/`<i>` formatting, and documented IA text effects in 12 PacketEvents-backed chat, actionbar, title, bossbar, GUI, TAB, score/objective, and team surfaces |
 | `%itemsadder_*%` information | Supported | Bounded immutable registry/item/image snapshots, newline/space, and region-owned hand reads |
 | `%iaplayerstat_*%` | Partial | Reads existing numeric `itemsadder:<stat>` or `itemsengine:iaplayerstat_<stat>` player PDC data; CraftEngine has no authoritative ItemsAdder stat store |
 | Load/reload events | Supported | First-load and load-data events follow CraftEngine readiness/reload |
@@ -36,13 +36,14 @@ ItemsEngine targets ItemsAdder API `4.0.18-beta-10` at the binary boundary and c
 - CraftEngine: 26.7.4 is runtime verified. Reflection spellings cover known API transitions from the late `0.0.x` line (`buildItemStack`, key-based lookup) through the `26.x` line (`buildBukkitItem`, string lookup). Older versions are best effort until present in the CI runtime matrix.
 - ItemsAdder: every class and every public/protected method in `beer.devs:itemsadder-api:4.0.18-beta-10` is ASM-compared during every build. Binary compatibility does not imply behavioral parity; neutral stubs remain explicit for features CraftEngine cannot represent.
 - PlaceholderAPI: optional. 2.12.3 is the tested baseline because it fixes Paper 26.2 version parsing; no eCloud expansion is required.
-- Packet text: requires the relevant CraftEngine `network.intercept-packets` switches. The verified 26.7.4 listener layout is wrapped without replacing CraftEngine's encoder; an unknown future/older layout fails closed and `/itemsengine status` reports `inline-surfaces=0`.
+- PacketEvents: a compatible installed 2.x plugin is preferred. If absent, the relocated built-in 2.13.0 API is loaded during `onLoad`, initialized during `onEnable`, and terminated on disable. An incompatible installed API fails closed without starting a second injector. External 2.13.0 is runtime-tested on every matrix cell; external 2.12.2 is additionally verified on Paper 1.21.11.
+- Packet text: does not require CraftEngine's `network.intercept-packets` switches. The fixed allowlist covers 12 outbound packet types and uses CraftEngine's version-aware component codecs; unknown future packets remain untouched.
 - Lands theme tags: `<t:decoration>...</t>` and related `<t:...>` forms belong to Lands, not ItemsAdder. They remain under the Lands/scoreboard formatter's ownership.
 - RayTraceAntiXray: the inspected public upstream and PacketEvents fork do not call ItemsAdder. ItemsEngine supports consumers that use ItemsAdder's public block/item API, but cannot guarantee unpublished proprietary reflection or NMS hooks.
 
 ## Threading contract
 
-ItemsEngine never moves a caller's block/entity operation to another region. Calls that read or mutate a location must already run on that location's owning thread, exactly as required by Paper/Folia. Registry and placeholder metadata snapshots are immutable and safe to read concurrently. Network text processing uses only method-local state on CraftEngine's Netty thread and never reads Bukkit world/entity state. Player placeholders read inventory/PDC data only when the current Folia region owns that online player. Item results are cloned so consumers never share mutable authoritative state.
+ItemsEngine never moves a caller's block/entity operation to another region. Calls that read or mutate a location must already run on that location's owning thread, exactly as required by Paper/Folia. Registry and placeholder metadata snapshots are immutable and safe to read concurrently. Network text processing uses method-local state on PacketEvents' Netty thread and never reads Bukkit world/entity state. Player placeholders read inventory/PDC data only when the current Folia region owns that online player. Item results are cloned so consumers never share mutable authoritative state.
 
 ## Explicit non-goals
 

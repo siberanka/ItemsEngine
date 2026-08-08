@@ -1,11 +1,12 @@
 package com.siberanka.itemsengine.probe;
 
+import com.siberanka.itemsengine.bridge.CraftEngineNetworkTextSupport;
+import com.siberanka.itemsengine.packet.PacketEventsRuntime;
 import dev.lone.itemsadder.api.CustomBlock;
 import dev.lone.itemsadder.api.CustomFurniture;
 import dev.lone.itemsadder.api.CustomStack;
 import dev.lone.itemsadder.api.FontImages.FontImageWrapper;
 import dev.lone.itemsadder.api.ItemsAdder;
-import java.lang.reflect.Array;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -200,6 +201,7 @@ public final class ItemsEngineProbe extends JavaPlugin {
                 + " furniture=" + furniture.size() + " images=" + images.size()
                 + " placeholders=img,iaplayerstat,itemsadder"
                 + " networkText=12-surfaces"
+                + " packetProvider=" + packetProvider()
                 + " emoji=default:emoji_smiley sprite=default:emojis:0:0"
                 + " antiXray=placed-block-roundtrip"
                 + " item=" + sampleId + " block=" + blockId + " image=" + imageId);
@@ -227,25 +229,31 @@ public final class ItemsEngineProbe extends JavaPlugin {
 
     private static void verifyNetworkTextPipeline(String imageGlyph, String negativeOffset) {
         try {
+            Plugin itemsEngine = Bukkit.getPluginManager().getPlugin("ItemsEngine");
+            require(itemsEngine != null, "ItemsEngine plugin instance is absent");
+            Field supportField = itemsEngine.getClass().getDeclaredField("networkTextSupport");
+            supportField.trySetAccessible();
+            CraftEngineNetworkTextSupport support =
+                    (CraftEngineNetworkTextSupport) supportField.get(itemsEngine);
+            require(support != null && support.installedSurfaces() == 12,
+                    "PacketEvents text support is not active for 12 surfaces");
+            PacketEventsRuntime runtime = packetRuntime(itemsEngine);
+            require(runtime.active(),
+                    "selected PacketEvents provider is not active");
+            String expectedProvider = System.getenv("ITEMSENGINE_PACKET_PROVIDER");
+            require(expectedProvider == null
+                            || runtime.provider().startsWith(expectedProvider + '@'),
+                    "unexpected PacketEvents provider: " + runtime.provider());
             Plugin craftEngine = Bukkit.getPluginManager().getPlugin("CraftEngine");
             require(craftEngine != null, "CraftEngine plugin instance is absent");
             ClassLoader loader = craftEngine.getClass().getClassLoader();
-            Class<?> managerClass = Class.forName(
-                    "net.momirealms.craftengine.bukkit.plugin.network.BukkitNetworkManager",
-                    true,
-                    loader);
-            Field listenersField = managerClass.getDeclaredField("s2cPlayPacketListeners");
-            listenersField.trySetAccessible();
-            Object listeners = listenersField.get(null);
-            Object listener = findNetworkListener(listeners, "ClientboundSystemChatPacket");
-            require(listener != null, "wrapped system-chat packet listener is absent");
-
             Class<?> friendlyClass = Class.forName(
                     "net.momirealms.craftengine.core.util.FriendlyByteBuf", true, loader);
             Class<?> byteBufClass = Class.forName("io.netty.buffer.ByteBuf", true, loader);
             Class<?> unpooledClass = Class.forName("io.netty.buffer.Unpooled", true, loader);
             Constructor<?> friendlyConstructor = friendlyClass.getConstructor(byteBufClass);
-            Object buffer = friendlyConstructor.newInstance(invokeStatic(unpooledClass, "buffer"));
+            Object rawBuffer = invokeStatic(unpooledClass, "buffer");
+            Object buffer = friendlyConstructor.newInstance(rawBuffer);
             Class<?> componentClass = Class.forName(
                     "net.momirealms.craftengine.libraries.adventure.text.Component",
                     true,
@@ -261,23 +269,9 @@ public final class ItemsEngineProbe extends JavaPlugin {
             invoke(buffer, "writeBoolean", false);
             invoke(buffer, "readerIndex", 0);
             invoke(buffer, "readVarInt");
-            int preIndex = (Integer) invoke(buffer, "readerIndex");
-
-            Class<?> eventClass = Class.forName(
-                    "net.momirealms.craftengine.core.plugin.network.event.ByteBufPacketEvent",
-                    true,
-                    loader);
-            Object event = eventClass
-                    .getConstructor(int.class, friendlyClass, int.class)
-                    .newInstance(0, buffer, preIndex);
-            Method send = listener.getClass().getMethod(
-                    "onPacketSend",
-                    Class.forName(
-                            "net.momirealms.craftengine.core.plugin.network.NetWorkUser",
-                            true,
-                            loader),
-                    eventClass);
-            send.invoke(listener, null, event);
+            require(support.rewrite(
+                            "SYSTEM_CHAT_MESSAGE", rawBuffer, 0, itemsEngine.getLogger()),
+                    "PacketEvents system-chat buffer was not transformed");
 
             invoke(buffer, "readerIndex", 0);
             invoke(buffer, "readVarInt");
@@ -294,10 +288,10 @@ public final class ItemsEngineProbe extends JavaPlugin {
             require(!plain.contains(":offset_") && !plain.contains("<!i>"),
                     "packet inline syntax remained literal");
             verifyAdditionalNetworkSurfaces(
-                    loader,
-                    listeners,
+                    support,
+                    itemsEngine,
                     friendlyConstructor,
-                    eventClass);
+                    unpooledClass);
         } catch (ReflectiveOperationException exception) {
             Throwable cause = exception instanceof InvocationTargetException invocation
                     ? invocation.getCause()
@@ -307,23 +301,23 @@ public final class ItemsEngineProbe extends JavaPlugin {
     }
 
     private static void verifyAdditionalNetworkSurfaces(
-            ClassLoader loader,
-            Object listeners,
+            CraftEngineNetworkTextSupport support,
+            Plugin itemsEngine,
             Constructor<?> friendlyConstructor,
-            Class<?> eventClass) throws ReflectiveOperationException {
-        List<String> packetIds = List.of(
-                "ClientboundSetActionBarTextPacket",
-                "ClientboundSetTitleTextPacket",
-                "ClientboundSetSubtitleTextPacket",
-                "ClientboundOpenScreenPacket",
-                "ClientboundTabListPacket",
-                "ClientboundSetScorePacket",
-                "ClientboundSetObjectivePacket",
-                "ClientboundSetPlayerTeamPacket",
-                "ClientboundBossEventPacket",
-                "ClientboundPlayerInfoUpdatePacket",
-                "ClientboundPlayerChatPacket");
-        Class<?> unpooledClass = Class.forName("io.netty.buffer.Unpooled", true, loader);
+            Class<?> unpooledClass) throws ReflectiveOperationException {
+        List<PacketSurface> packetIds = List.of(
+                new PacketSurface("ACTION_BAR", "ClientboundSetActionBarTextPacket"),
+                new PacketSurface("SET_TITLE_TEXT", "ClientboundSetTitleTextPacket"),
+                new PacketSurface("SET_TITLE_SUBTITLE", "ClientboundSetSubtitleTextPacket"),
+                new PacketSurface("OPEN_WINDOW", "ClientboundOpenScreenPacket"),
+                new PacketSurface("PLAYER_LIST_HEADER_AND_FOOTER", "ClientboundTabListPacket"),
+                new PacketSurface("UPDATE_SCORE", "ClientboundSetScorePacket"),
+                new PacketSurface("SCOREBOARD_OBJECTIVE", "ClientboundSetObjectivePacket"),
+                new PacketSurface("TEAMS", "ClientboundSetPlayerTeamPacket"),
+                new PacketSurface("BOSS_BAR", "ClientboundBossEventPacket"),
+                new PacketSurface("PLAYER_INFO_UPDATE", "ClientboundPlayerInfoUpdatePacket"),
+                new PacketSurface("CHAT_MESSAGE", "ClientboundPlayerChatPacket"));
+        ClassLoader loader = friendlyConstructor.getDeclaringClass().getClassLoader();
         Class<?> componentClass = Class.forName(
                 "net.momirealms.craftengine.libraries.adventure.text.Component", true, loader);
         Object colonOnlyComponent = componentClass
@@ -332,21 +326,16 @@ public final class ItemsEngineProbe extends JavaPlugin {
         Class<?> adventureHelper = Class.forName(
                 "net.momirealms.craftengine.core.util.AdventureHelper", true, loader);
         Object colonOnlyTag = invokeStatic(adventureHelper, "componentToTag", colonOnlyComponent);
-        for (String packetId : packetIds) {
-            Object listener = findNetworkListener(listeners, packetId);
-            require(listener != null, "wrapped packet listener is absent: " + packetId);
-            Object buffer = friendlyConstructor.newInstance(invokeStatic(unpooledClass, "buffer"));
+        for (PacketSurface surface : packetIds) {
+            Object rawBuffer = invokeStatic(unpooledClass, "buffer");
+            Object buffer = friendlyConstructor.newInstance(rawBuffer);
             invoke(buffer, "writeVarInt", 0);
-            writePacketPayload(buffer, packetId, colonOnlyTag);
+            writePacketPayload(buffer, surface.craftEngineName(), colonOnlyTag);
             invoke(buffer, "readerIndex", 0);
             invoke(buffer, "readVarInt");
-            int preIndex = (Integer) invoke(buffer, "readerIndex");
-            Object event = eventClass
-                    .getConstructor(int.class, friendlyConstructor.getDeclaringClass(), int.class)
-                    .newInstance(0, buffer, preIndex);
-            invokePacketListener(listener, event, loader, eventClass);
-            require(Boolean.TRUE.equals(invoke(event, "changed")),
-                    "packet inline syntax was not transformed: " + packetId);
+            require(support.rewrite(
+                            surface.packetEventsName(), rawBuffer, 0, itemsEngine.getLogger()),
+                    "packet inline syntax was not transformed: " + surface.craftEngineName());
         }
     }
 
@@ -455,28 +444,25 @@ public final class ItemsEngineProbe extends JavaPlugin {
         invoke(buffer, "writeNbt", tag, false);
     }
 
-    private static Object findNetworkListener(Object listeners, String packetId)
-            throws ReflectiveOperationException {
-        for (int index = 0; index < Array.getLength(listeners); index++) {
-            Object holder = Array.get(listeners, index);
-            if (holder != null && packetId.equals(invoke(holder, "id"))) {
-                return invoke(holder, "listener");
-            }
+    private record PacketSurface(String packetEventsName, String craftEngineName) {}
+
+    private static String packetProvider() {
+        Plugin itemsEngine = Bukkit.getPluginManager().getPlugin("ItemsEngine");
+        require(itemsEngine != null, "ItemsEngine plugin instance is absent");
+        try {
+            return packetRuntime(itemsEngine).provider();
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("PacketEvents provider cannot be inspected", exception);
         }
-        return null;
     }
 
-    private static void invokePacketListener(
-            Object listener, Object event, ClassLoader loader, Class<?> eventClass)
+    private static PacketEventsRuntime packetRuntime(Plugin itemsEngine)
             throws ReflectiveOperationException {
-        Method send = listener.getClass().getMethod(
-                "onPacketSend",
-                Class.forName(
-                        "net.momirealms.craftengine.core.plugin.network.NetWorkUser",
-                        true,
-                        loader),
-                eventClass);
-        send.invoke(listener, null, event);
+        Field runtimeField = itemsEngine.getClass().getDeclaredField("packetEventsRuntime");
+        runtimeField.trySetAccessible();
+        PacketEventsRuntime runtime = (PacketEventsRuntime) runtimeField.get(itemsEngine);
+        require(runtime != null, "PacketEvents runtime is absent");
+        return runtime;
     }
 
     private static Object invoke(Object receiver, String name, Object... arguments)

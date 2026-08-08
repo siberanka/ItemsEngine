@@ -2,6 +2,7 @@ plugins {
     id 'java'
     id 'jacoco'
     id 'checkstyle'
+    id 'com.gradleup.shadow' version '9.6.1'
     id 'org.cyclonedx.bom' version '3.3.0'
 }
 
@@ -28,6 +29,11 @@ repositories {
         name = 'placeholderapi'
         url = uri('https://repo.extendedclip.com/releases/')
         content { includeGroup 'me.clip' }
+    }
+    maven {
+        name = 'codemc-releases'
+        url = uri('https://repo.codemc.io/repository/maven-releases/')
+        content { includeGroup 'com.github.retrooper' }
     }
 }
 
@@ -57,6 +63,12 @@ dependencyLocking {
 dependencies {
     compileOnly "io.papermc.paper:paper-api:${paperVersion}"
     compileOnly "me.clip:placeholderapi:${placeholderApiVersion}"
+    implementation("com.github.retrooper:packetevents-spigot:${packetEventsVersion}") {
+        // Paper/Folia own the live Netty classes. Bundling PacketEvents' compile-time Netty
+        // would create a second, incompatible io.netty type universe in the plugin classloader.
+        exclude group: 'io.netty'
+    }
+    implementation 'com.google.code.gson:gson:2.11.0'
 
     itemsAdderReference "beer.devs:itemsadder-api:${itemsAdderApiVersion}"
 
@@ -129,6 +141,7 @@ tasks.named('cyclonedxDirectBom') {
 }
 
 jar {
+    archiveClassifier = 'thin'
     manifest {
         attributes(
             'Implementation-Title': project.name,
@@ -141,13 +154,73 @@ jar {
     reproducibleFileOrder = true
 }
 
+tasks.named('shadowJar', com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar) {
+    archiveClassifier = ''
+    mergeServiceFiles()
+    from(rootProject.file('LICENSE'))
+    from(rootProject.file('THIRD_PARTY_NOTICES.md'))
+    from(rootProject.file('licenses')) {
+        into 'META-INF/licenses'
+    }
+    relocate('com.github.retrooper.packetevents',
+            'com.siberanka.itemsengine.libs.packetevents.api') {
+        skipStringConstants = true
+    }
+    relocate('io.github.retrooper.packetevents',
+            'com.siberanka.itemsengine.libs.packetevents.impl') {
+        skipStringConstants = true
+    }
+    relocate('com.google.gson', 'com.siberanka.itemsengine.libs.gson')
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+
 tasks.register('verifyJar') {
-    dependsOn tasks.jar
-    inputs.file(tasks.jar.archiveFile)
+    dependsOn tasks.shadowJar
+    inputs.file(tasks.shadowJar.archiveFile)
     doLast {
         def output = inputs.files.singleFile
         if (!output.exists() || output.length() == 0) {
             throw new GradleException("Release JAR was not created: ${output}")
+        }
+        def zip = new java.util.zip.ZipFile(output)
+        try {
+            def names = zip.entries().collect { it.name }
+            def required = [
+                'LICENSE',
+                'THIRD_PARTY_NOTICES.md',
+                'META-INF/licenses/Apache-2.0.txt',
+                'META-INF/licenses/Kyori-MIT.txt',
+                'com/siberanka/itemsengine/libs/packetevents/api/PacketEvents.class',
+                'com/siberanka/itemsengine/libs/packetevents/impl/factory/spigot/SpigotPacketEventsBuilder.class'
+            ]
+            def missing = required.findAll { !names.contains(it) }
+            if (!missing.isEmpty()) {
+                throw new GradleException("Release JAR is missing required entries: ${missing}")
+            }
+            def forbiddenPrefixes = [
+                'com/github/retrooper/packetevents/',
+                'io/github/retrooper/packetevents/',
+                'io/netty/'
+            ]
+            def forbidden = names.findAll { name ->
+                forbiddenPrefixes.any { name.startsWith(it) }
+            }
+            if (!forbidden.isEmpty()) {
+                throw new GradleException(
+                        "Release JAR contains unisolated runtime classes: ${forbidden.take(10)}")
+            }
+            def runtimeEntry = zip.getEntry(
+                    'com/siberanka/itemsengine/packet/PacketEventsRuntime.class')
+            def runtimeBytes = new String(
+                    zip.getInputStream(runtimeEntry).bytes,
+                    java.nio.charset.StandardCharsets.ISO_8859_1)
+            if (!runtimeBytes.contains('com.github.retrooper.packetevents.PacketEvents')) {
+                throw new GradleException(
+                        'External PacketEvents lookup name was unexpectedly relocated')
+            }
+        } finally {
+            zip.close()
         }
         println "Verified ${output.name} (${output.length()} bytes)"
     }
@@ -162,5 +235,5 @@ tasks.register('integrationProbeJar', Jar) {
 }
 
 tasks.named('build') {
-    dependsOn tasks.verifyJar
+    dependsOn tasks.shadowJar, tasks.verifyJar
 }

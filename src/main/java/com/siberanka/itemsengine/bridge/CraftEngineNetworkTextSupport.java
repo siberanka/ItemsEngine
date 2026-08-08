@@ -1,13 +1,8 @@
 package com.siberanka.itemsengine.bridge;
 
 import com.siberanka.itemsengine.placeholder.ItemsAdderText;
-import java.lang.reflect.Array;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
-import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,8 +17,8 @@ import java.util.regex.Pattern;
 import org.bukkit.plugin.Plugin;
 
 /**
- * Extends CraftEngine's own version-aware text packet handlers with ItemsAdder syntax.
- * The wrapper changes only text components and always delegates packet ownership to CraftEngine.
+ * Applies ItemsAdder-compatible syntax to PacketEvents' outbound raw packet buffers by using
+ * CraftEngine's version-aware component codecs.
  */
 public final class CraftEngineNetworkTextSupport implements AutoCloseable {
     private static final int MAX_TEXT_LENGTH = 32_768;
@@ -52,139 +47,79 @@ public final class CraftEngineNetworkTextSupport implements AutoCloseable {
             "ClientboundPlayerInfoUpdatePacket",
             "ClientboundPlayerChatPacket");
 
-    private final Object listenerArray;
-    private final Constructor<?> holderConstructor;
-    private final List<Registration> registrations;
+    private final RuntimeAdapter adapter;
     private final AtomicBoolean warned = new AtomicBoolean();
     private volatile boolean closed;
 
-    private CraftEngineNetworkTextSupport(
-            Object listenerArray,
-            Constructor<?> holderConstructor,
-            List<Registration> registrations) {
-        this.listenerArray = listenerArray;
-        this.holderConstructor = holderConstructor;
-        this.registrations = registrations;
+    private CraftEngineNetworkTextSupport(RuntimeAdapter adapter) {
+        this.adapter = adapter;
     }
 
-    /** Installs bounded wrappers and returns a no-op-safe handle for lifecycle cleanup. */
-    public static CraftEngineNetworkTextSupport install(
+    /** Creates a bounded packet transformer and returns a no-op-safe lifecycle handle. */
+    public static CraftEngineNetworkTextSupport create(
             Plugin craftEngine, CraftEngineBridge bridge, Logger logger) {
         try {
             ClassLoader loader = craftEngine.getClass().getClassLoader();
-            Class<?> managerClass = Class.forName(
-                    "net.momirealms.craftengine.bukkit.plugin.network.BukkitNetworkManager",
-                    true,
-                    loader);
-            Class<?> holderClass = Class.forName(
-                    "net.momirealms.craftengine.core.plugin.network.listener."
-                            + "ByteBufferPacketListenerHolder",
-                    true,
-                    loader);
-            Class<?> listenerClass = Class.forName(
-                    "net.momirealms.craftengine.core.plugin.network.listener.ByteBufferPacketListener",
-                    true,
-                    loader);
-            Field listenersField = managerClass.getDeclaredField("s2cPlayPacketListeners");
-            listenersField.trySetAccessible();
-            Object listenerArray = listenersField.get(null);
-            Method idMethod = holderClass.getMethod("id");
-            Method listenerMethod = holderClass.getMethod("listener");
-            Constructor<?> holderConstructor = holderClass.getConstructor(String.class, listenerClass);
             RuntimeAdapter adapter = new RuntimeAdapter(loader, bridge);
-            List<Registration> registrations = new ArrayList<>();
-
-            for (int index = 0; index < Array.getLength(listenerArray); index++) {
-                Object holder = Array.get(listenerArray, index);
-                if (holder == null) {
-                    continue;
-                }
-                String id = (String) idMethod.invoke(holder);
-                if (!TARGET_PACKETS.contains(id)) {
-                    continue;
-                }
-                Object original = listenerMethod.invoke(holder);
-                InvocationHandler handler = (proxy, method, arguments) -> {
-                    if (method.getDeclaringClass() == Object.class) {
-                        return objectMethod(proxy, method, arguments);
-                    }
-                    if (!"onPacketSend".equals(method.getName())
-                            || arguments == null
-                            || arguments.length != 2) {
-                        return invokeOriginal(original, method, arguments);
-                    }
-                    CraftEngineNetworkTextSupport owner = Holder.CURRENT.get();
-                    if (owner == null || owner.closed) {
-                        return invokeOriginal(original, method, arguments);
-                    }
-                    try {
-                        adapter.rewrite(id, arguments[0], arguments[1]);
-                    } catch (RuntimeException | LinkageError exception) {
-                        if (owner.warned.compareAndSet(false, true)) {
-                            logger.log(
-                                    Level.WARNING,
-                                    "ItemsAdder network text compatibility failed closed; "
-                                            + "CraftEngine's original packet handler remains active.",
-                                    exception);
-                        }
-                    }
-                    return invokeOriginal(original, method, arguments);
-                };
-                Object wrapper = Proxy.newProxyInstance(loader, new Class<?>[] {listenerClass}, handler);
-                Object wrappedHolder = holderConstructor.newInstance(id, wrapper);
-                Array.set(listenerArray, index, wrappedHolder);
-                registrations.add(new Registration(index, holder, wrappedHolder));
-            }
-
-            CraftEngineNetworkTextSupport support = new CraftEngineNetworkTextSupport(
-                    listenerArray, holderConstructor, List.copyOf(registrations));
-            Holder.CURRENT.set(support);
-            logger.info("ItemsAdder network text compatibility enabled for "
-                    + registrations.size() + " CraftEngine packet surfaces.");
-            return support;
+            return new CraftEngineNetworkTextSupport(adapter);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError exception) {
             logger.log(
                     Level.WARNING,
-                    "CraftEngine does not expose the verified packet-listener layout; "
+                    "CraftEngine does not expose the verified component-codec layout; "
                             + "global inline replacement is disabled.",
                     exception);
-            return new CraftEngineNetworkTextSupport(null, null, List.of());
+            return new CraftEngineNetworkTextSupport(null);
         }
     }
 
     public int installedSurfaces() {
-        return registrations.size();
+        return adapter == null || closed ? 0 : TARGET_PACKETS.size();
+    }
+
+    /** Rewrites a PacketEvents raw buffer in place and reports whether bytes changed. */
+    public boolean rewrite(String packetName, Object rawBuffer, int packetId, Logger logger) {
+        if (closed || adapter == null || rawBuffer == null) {
+            return false;
+        }
+        String craftEnginePacket = craftEnginePacketName(packetName);
+        if (craftEnginePacket == null) {
+            return false;
+        }
+        try {
+            return adapter.rewrite(craftEnginePacket, rawBuffer, packetId);
+        } catch (RuntimeException | LinkageError exception) {
+            if (warned.compareAndSet(false, true)) {
+                logger.log(
+                        Level.WARNING,
+                        "ItemsAdder network text compatibility failed closed; "
+                                + "the original packet remains active.",
+                        exception);
+            }
+            return false;
+        }
+    }
+
+    static String craftEnginePacketName(String packetName) {
+        return switch (packetName) {
+            case "SYSTEM_CHAT_MESSAGE" -> "ClientboundSystemChatPacket";
+            case "ACTION_BAR" -> "ClientboundSetActionBarTextPacket";
+            case "SET_TITLE_TEXT" -> "ClientboundSetTitleTextPacket";
+            case "SET_TITLE_SUBTITLE" -> "ClientboundSetSubtitleTextPacket";
+            case "OPEN_WINDOW" -> "ClientboundOpenScreenPacket";
+            case "PLAYER_LIST_HEADER_AND_FOOTER" -> "ClientboundTabListPacket";
+            case "UPDATE_SCORE" -> "ClientboundSetScorePacket";
+            case "SCOREBOARD_OBJECTIVE" -> "ClientboundSetObjectivePacket";
+            case "TEAMS" -> "ClientboundSetPlayerTeamPacket";
+            case "BOSS_BAR" -> "ClientboundBossEventPacket";
+            case "PLAYER_INFO_UPDATE" -> "ClientboundPlayerInfoUpdatePacket";
+            case "CHAT_MESSAGE" -> "ClientboundPlayerChatPacket";
+            default -> null;
+        };
     }
 
     @Override
     public void close() {
         closed = true;
-        if (listenerArray != null && holderConstructor != null) {
-            for (Registration registration : registrations) {
-                if (Array.get(listenerArray, registration.index()) == registration.wrapper()) {
-                    Array.set(listenerArray, registration.index(), registration.originalHolder());
-                }
-            }
-        }
-        Holder.CURRENT.compareAndSet(this, null);
-    }
-
-    private static Object objectMethod(Object proxy, Method method, Object[] arguments) {
-        return switch (method.getName()) {
-            case "toString" -> "ItemsEngineNetworkTextListener";
-            case "hashCode" -> System.identityHashCode(proxy);
-            case "equals" -> proxy == arguments[0];
-            default -> null;
-        };
-    }
-
-    private static Object invokeOriginal(Object original, Method method, Object[] arguments)
-            throws Throwable {
-        try {
-            return method.invoke(original, arguments);
-        } catch (InvocationTargetException exception) {
-            throw exception.getCause();
-        }
     }
 
     private static final class RuntimeAdapter {
@@ -201,6 +136,7 @@ public final class CraftEngineNetworkTextSupport implements AutoCloseable {
         private final Object playerInfoReaderProxy;
         private final Object playerInfoWriterProxy;
         private final Class<?> packetUtils;
+        private final Constructor<?> friendlyBufferConstructor;
         private final boolean team26;
 
         private RuntimeAdapter(ClassLoader loader, CraftEngineBridge bridge)
@@ -224,6 +160,10 @@ public final class CraftEngineNetworkTextSupport implements AutoCloseable {
             team26 = team26Field.getBoolean(null);
             packetUtils = Class.forName(
                     "net.momirealms.craftengine.bukkit.util.PacketUtils", true, loader);
+            Class<?> byteBufClass = Class.forName("io.netty.buffer.ByteBuf", true, loader);
+            Class<?> friendlyBufferClass = Class.forName(
+                    "net.momirealms.craftengine.core.util.FriendlyByteBuf", true, loader);
+            friendlyBufferConstructor = friendlyBufferClass.getConstructor(byteBufClass);
             String playerInfoProxyName = "net.momirealms.craftengine.proxy.minecraft.network.protocol."
                     + "game.ClientboundPlayerInfoUpdatePacketProxy$";
             Class<?> actionProxyClass = Class.forName(playerInfoProxyName + "ActionProxy", true, loader);
@@ -243,23 +183,27 @@ public final class CraftEngineNetworkTextSupport implements AutoCloseable {
             playerInfoWriterProxy = writerProxyClass.getField("INSTANCE").get(null);
         }
 
-        private void rewrite(String packet, Object user, Object event) {
-            Object buffer = ReflectionSupport.invokeInstance(event, "getBuffer");
+        private boolean rewrite(String packet, Object rawBuffer, int packetId) {
+            Object buffer;
+            try {
+                buffer = friendlyBufferConstructor.newInstance(rawBuffer);
+            } catch (ReflectiveOperationException exception) {
+                throw new IllegalStateException("Could not wrap PacketEvents' raw buffer", exception);
+            }
             int initialReader = (Integer) ReflectionSupport.invokeInstance(buffer, "readerIndex");
             if ("ClientboundPlayerInfoUpdatePacket".equals(packet)) {
                 try {
-                    rewritePlayerInfo(buffer, user, event);
+                    return rewritePlayerInfo(buffer, packetId);
                 } finally {
                     ReflectionSupport.invokeInstance(buffer, "readerIndex", initialReader);
                 }
-                return;
             }
             List<TagSpan> spans = new ArrayList<>(3);
             try {
                 locate(packet, buffer, spans);
                 boolean changed = false;
                 for (TagSpan span : spans) {
-                    Object transformed = transformTag(span.tag(), user);
+                    Object transformed = transformTag(span.tag());
                     if (transformed != span.tag()) {
                         span.transformed(transformed);
                         changed = true;
@@ -272,19 +216,19 @@ public final class CraftEngineNetworkTextSupport implements AutoCloseable {
                             replaceTag(buffer, span);
                         }
                     }
-                    ReflectionSupport.invokeInstance(event, "setChanged", true);
                 }
+                return changed;
             } finally {
                 ReflectionSupport.invokeInstance(buffer, "readerIndex", initialReader);
             }
         }
 
-        private void rewritePlayerInfo(Object buffer, Object user, Object event) {
+        private boolean rewritePlayerInfo(Object buffer, int packetId) {
             Object actions = ReflectionSupport.invokeInstance(
                     buffer, "readEnumSet", playerInfoActionClass);
             if (!(actions instanceof Set<?> actionSet)
                     || !actionSet.contains(playerInfoDisplayNameAction)) {
-                return;
+                return false;
             }
             int entryCount = readVarInt(buffer);
             if (entryCount < 0 || entryCount > 4096) {
@@ -318,7 +262,7 @@ public final class CraftEngineNetworkTextSupport implements AutoCloseable {
                         componentUtils, "minecraftToJson", minecraftComponent);
                 Object component = ReflectionSupport.invokeStatic(
                         adventureHelper, "jsonToComponent", json);
-                Object transformed = transformComponent(component, user);
+                Object transformed = transformComponent(component);
                 if (transformed == component) {
                     continue;
                 }
@@ -329,13 +273,11 @@ public final class CraftEngineNetworkTextSupport implements AutoCloseable {
                 changed = true;
             }
             if (!changed) {
-                return;
+                return false;
             }
 
-            ReflectionSupport.invokeInstance(event, "setChanged", true);
             ReflectionSupport.invokeInstance(buffer, "clear");
-            ReflectionSupport.invokeInstance(
-                    buffer, "writeVarInt", ReflectionSupport.invokeInstance(event, "packetID"));
+            ReflectionSupport.invokeInstance(buffer, "writeVarInt", packetId);
             ReflectionSupport.invokeInstance(buffer, "writeEnumSet", actions, playerInfoActionClass);
             ReflectionSupport.invokeInstance(buffer, "writeVarInt", entries.size());
             nmsBuffer = ReflectionSupport.invokeStatic(packetUtils, "ensureNMSFriendlyByteBuf", buffer);
@@ -350,6 +292,7 @@ public final class CraftEngineNetworkTextSupport implements AutoCloseable {
                             playerInfoWriterProxy, "write$1", writer, nmsBuffer, entry);
                 }
             }
+            return true;
         }
 
         private void locate(String packet, Object buffer, List<TagSpan> spans) {
@@ -476,15 +419,15 @@ public final class CraftEngineNetworkTextSupport implements AutoCloseable {
             }
         }
 
-        private Object transformTag(Object tag, Object user) {
+        private Object transformTag(Object tag) {
             Object component = ReflectionSupport.invokeStatic(adventureHelper, "tagToComponent", tag);
-            Object transformed = transformComponent(component, user);
+            Object transformed = transformComponent(component);
             return transformed == component
                     ? tag
                     : ReflectionSupport.invokeStatic(adventureHelper, "componentToTag", transformed);
         }
 
-        private Object transformComponent(Object component, Object user) {
+        private Object transformComponent(Object component) {
             String plain = (String) ReflectionSupport.invokeStatic(
                     adventureHelper, "plainTextContent", component);
             if (plain == null || plain.isEmpty() || plain.length() > MAX_TEXT_LENGTH
@@ -506,7 +449,7 @@ public final class CraftEngineNetworkTextSupport implements AutoCloseable {
             replacements.forEach((token, replacement) -> providers.put(
                     token,
                     ReflectionSupport.invokeStatic(componentProvider, "miniMessage", replacement)));
-            Object context = ReflectionSupport.invokeStatic(networkContext, "of", user);
+            Object context = ReflectionSupport.invokeStatic(networkContext, "of", (Object) null);
             Object replaced = ReflectionSupport.invokeStatic(
                     adventureHelper, "replaceText", component, providers, context);
             return replaced;
@@ -622,13 +565,4 @@ public final class CraftEngineNetworkTextSupport implements AutoCloseable {
         }
     }
 
-    private record Registration(int index, Object originalHolder, Object wrapper) {}
-
-    private static final class Holder {
-        private static final java.util.concurrent.atomic.AtomicReference<
-                        CraftEngineNetworkTextSupport>
-                CURRENT = new java.util.concurrent.atomic.AtomicReference<>();
-
-        private Holder() {}
-    }
 }

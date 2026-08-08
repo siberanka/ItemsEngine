@@ -2,6 +2,7 @@ package com.siberanka.itemsengine;
 
 import com.siberanka.itemsengine.bridge.CraftEngineNetworkTextSupport;
 import com.siberanka.itemsengine.bridge.ReflectiveCraftEngineBridge;
+import com.siberanka.itemsengine.packet.PacketEventsRuntime;
 import com.siberanka.itemsengine.placeholder.PlaceholderSupport;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import java.util.List;
@@ -18,6 +19,12 @@ public final class ItemsEnginePlugin extends JavaPlugin {
     private ScheduledTask startupTask;
     private AutoCloseable placeholderSupport;
     private CraftEngineNetworkTextSupport networkTextSupport;
+    private PacketEventsRuntime packetEventsRuntime;
+
+    @Override
+    public void onLoad() {
+        packetEventsRuntime = PacketEventsRuntime.load(this);
+    }
 
     @Override
     public void onEnable() {
@@ -43,7 +50,16 @@ public final class ItemsEnginePlugin extends JavaPlugin {
         }
 
         ItemsEngineProvider.install(bridge);
-        networkTextSupport = CraftEngineNetworkTextSupport.install(craftEngine, bridge, getLogger());
+        networkTextSupport = CraftEngineNetworkTextSupport.create(craftEngine, bridge, getLogger());
+        boolean packetListenerRegistered = packetEventsRuntime != null
+                && packetEventsRuntime.register(networkTextSupport);
+        if (!packetListenerRegistered || !packetEventsRuntime.initialize()) {
+            getLogger().severe(
+                    "Packet text compatibility is disabled because PacketEvents did not initialize safely.");
+            if (packetEventsRuntime != null) {
+                packetEventsRuntime.close();
+            }
+        }
         CraftEngineEventForwarder forwarder =
                 new CraftEngineEventForwarder(this, bridge, craftEngine.getClass().getClassLoader());
         forwarder.register();
@@ -81,6 +97,10 @@ public final class ItemsEnginePlugin extends JavaPlugin {
                         exception);
             }
             placeholderSupport = null;
+        }
+        if (packetEventsRuntime != null) {
+            packetEventsRuntime.close();
+            packetEventsRuntime = null;
         }
         if (networkTextSupport != null) {
             networkTextSupport.close();
@@ -120,6 +140,10 @@ public final class ItemsEnginePlugin extends JavaPlugin {
                 + " | CraftEngine " + bridge.detectedVersion()
                 + " | loaded=" + ItemsEngineProvider.loaded()
                 + " placeholders=" + (placeholderSupport != null)
+                + " packets="
+                + (packetEventsRuntime == null ? "disabled" : packetEventsRuntime.provider())
+                + " packets-active="
+                + (packetEventsRuntime != null && packetEventsRuntime.active())
                 + " inline-surfaces="
                 + (networkTextSupport == null ? 0 : networkTextSupport.installedSurfaces())
                 + " | items=" + bridge.itemIds().size()

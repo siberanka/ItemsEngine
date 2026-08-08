@@ -2,6 +2,22 @@
 
 All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] - 2026-08-08
+
+### Added
+
+- PacketEvents 2.13.0 as an isolated built-in packet provider when no server PacketEvents plugin is installed.
+- Reflective use of a server-installed PacketEvents 2.x API, with fail-closed validation and no second injector when an incompatible external provider is detected.
+- Eight-cell Paper/Folia smoke coverage for both built-in and external PacketEvents providers on Minecraft 1.21.11 and 26.2.
+- Release-JAR checks for relocated PacketEvents packages, absent bundled Netty classes, preserved external lookup names, and embedded license notices.
+
+### Changed
+
+- Outbound text rewriting now listens to PacketEvents send events instead of replacing CraftEngine's private listener holders.
+- `/itemsengine status` reports the selected packet provider and whether it is active.
+- The project license is now GPL-3.0 to satisfy the bundled PacketEvents license.
+- Gradle was updated to 9.6.1 and Shadow to 9.6.1 for the isolated runtime artifact.
+
 ## [1.4.0] - 2026-08-08
 
 ### Added

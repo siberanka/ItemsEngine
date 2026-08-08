@@ -7,7 +7,15 @@ website: https://github.com/siberanka/ItemsEngine
 api-version: '1.21'
 folia-supported: true
 depend: [CraftEngine]
-softdepend: [PlaceholderAPI]
+softdepend:
+  - PlaceholderAPI
+  - packetevents
+  - ProtocolLib
+  - ProtocolSupport
+  - ViaVersion
+  - ViaBackwards
+  - ViaRewind
+  - Geyser-Spigot
 provides: [ItemsAdder]
 loadbefore:
   - BetterHud

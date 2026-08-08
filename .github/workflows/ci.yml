@@ -59,7 +59,7 @@ jobs:
             build/test-results/
 
   smoke:
-    name: ${{ matrix.platform }} ${{ matrix.minecraft }} (${{ matrix.channel }})
+    name: ${{ matrix.platform }} ${{ matrix.minecraft }} (${{ matrix.channel }}, ${{ matrix.packet-provider }})
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -71,18 +71,42 @@ jobs:
             minecraft: 1.21.11
             java: 21
             channel: STABLE
+            packet-provider: builtin
+          - platform: paper
+            minecraft: 1.21.11
+            java: 21
+            channel: STABLE
+            packet-provider: external
           - platform: folia
             minecraft: 1.21.11
             java: 21
             channel: STABLE
+            packet-provider: builtin
+          - platform: folia
+            minecraft: 1.21.11
+            java: 21
+            channel: STABLE
+            packet-provider: external
           - platform: paper
             minecraft: '26.2'
             java: 25
             channel: STABLE
+            packet-provider: builtin
+          - platform: paper
+            minecraft: '26.2'
+            java: 25
+            channel: STABLE
+            packet-provider: external
           - platform: folia
             minecraft: '26.2'
             java: 25
             channel: BETA
+            packet-provider: builtin
+          - platform: folia
+            minecraft: '26.2'
+            java: 25
+            channel: BETA
+            packet-provider: external
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -103,4 +127,5 @@ jobs:
           chmod +x scripts/smoke-test.sh
           scripts/smoke-test.sh \
             '${{ matrix.platform }}' '${{ matrix.minecraft }}' '${{ matrix.channel }}' \
-            dist/ItemsEngine.jar dist/ItemsEngineProbe.jar
+            dist/ItemsEngine.jar dist/ItemsEngineProbe.jar \
+            '${{ matrix.packet-provider }}'

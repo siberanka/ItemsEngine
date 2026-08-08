@@ -6,9 +6,12 @@ minecraft_version="${2:?Minecraft version is required}"
 channel="${3:?build channel is required (STABLE or BETA)}"
 plugin_jar="${4:?ItemsEngine JAR is required}"
 probe_jar="${5:?integration probe JAR is required}"
+packet_provider="${6:-builtin}"
 craftengine_version_id="${CRAFTENGINE_VERSION_ID:-aINSQrXC}"
 placeholderapi_version="${PLACEHOLDERAPI_VERSION:-2.12.3}"
 placeholderapi_sha256="${PLACEHOLDERAPI_SHA256:-fde03259f5af6938f3c33eeb4d814000a1adabf1d2304ce14970be81f609a437}"
+packetevents_version="${PACKETEVENTS_VERSION:-2.13.0}"
+packetevents_sha256="${PACKETEVENTS_SHA256:-6d9ece0d87ee727a79a20b7ffbd432021609c6f52bafcb654fc2d3e9b6f064c5}"
 user_agent="ItemsEngine-CI/1.0 (https://github.com/siberanka/ItemsEngine)"
 work_dir="$(mktemp -d)"
 server_pid=""
@@ -51,8 +54,20 @@ curl --fail --silent --show-error --location --header "User-Agent: ${user_agent}
 echo "${placeholderapi_sha256}  $work_dir/plugins/PlaceholderAPI.jar" \
   | sha256sum --check --status
 
+if [[ "$packet_provider" == "external" ]]; then
+  curl --fail --silent --show-error --location --header "User-Agent: ${user_agent}" \
+    "https://github.com/retrooper/packetevents/releases/download/v${packetevents_version}/packetevents-spigot-${packetevents_version}.jar" \
+    --output "$work_dir/plugins/packetevents.jar"
+  echo "${packetevents_sha256}  $work_dir/plugins/packetevents.jar" \
+    | sha256sum --check --status
+elif [[ "$packet_provider" != "builtin" ]]; then
+  echo "Unknown PacketEvents provider: ${packet_provider}" >&2
+  exit 2
+fi
+
 cp "$plugin_jar" "$work_dir/plugins/ItemsEngine.jar"
 cp "$probe_jar" "$work_dir/plugins/ItemsEngineProbe.jar"
+export ITEMSENGINE_PACKET_PROVIDER="$packet_provider"
 printf 'eula=true\n' > "$work_dir/eula.txt"
 cat > "$work_dir/server.properties" <<'PROPERTIES'
 online-mode=false

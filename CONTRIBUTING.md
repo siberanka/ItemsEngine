@@ -18,4 +18,4 @@ Runtime changes must also pass `scripts/smoke-test.sh` on the affected Paper/Fol
 
 Use Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `ci:`, `chore:`). Keep commits focused. Do not copy ItemsAdder implementation code or depend on its non-public internals; API declarations must be independently implemented from public signatures and documentation.
 
-By participating, you agree to the [Code of Conduct](CODE_OF_CONDUCT.md) and license your contribution under the repository's MIT License.
+By participating, you agree to the [Code of Conduct](CODE_OF_CONDUCT.md) and license your contribution under the repository's GPL-3.0 license.
