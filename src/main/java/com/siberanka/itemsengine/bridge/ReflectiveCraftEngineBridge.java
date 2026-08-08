@@ -339,6 +339,27 @@ public final class ReflectiveCraftEngineBridge implements CraftEngineBridge {
     }
 
     @Override
+    public String imageNetworkTag(String namespacedId) {
+        ImageSnapshot snapshot = imageSnapshot;
+        ImageReference reference;
+        if (validId(namespacedId) && !snapshot.directIds().contains(namespacedId)) {
+            reference = snapshot.emojiImages().get(namespacedId);
+        } else {
+            reference = ImageReference.parse(namespacedId);
+        }
+        if (reference == null || !snapshot.directIds().contains(reference.imageId())) {
+            return null;
+        }
+        StringBuilder tag = new StringBuilder(32)
+                .append("<image:")
+                .append(reference.imageId());
+        if (reference.row() != 0 || reference.column() != 0) {
+            tag.append(':').append(reference.row()).append(':').append(reference.column());
+        }
+        return tag.append('>').toString();
+    }
+
+    @Override
     public ImageMetadata imageMetadata(String namespacedId) {
         ImageTarget target = imageTarget(namespacedId);
         if (target == null) {

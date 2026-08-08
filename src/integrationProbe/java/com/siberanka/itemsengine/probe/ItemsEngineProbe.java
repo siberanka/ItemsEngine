@@ -5,7 +5,16 @@ import dev.lone.itemsadder.api.CustomFurniture;
 import dev.lone.itemsadder.api.CustomStack;
 import dev.lone.itemsadder.api.FontImages.FontImageWrapper;
 import dev.lone.itemsadder.api.ItemsAdder;
+import java.lang.reflect.Array;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.time.Instant;
+import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import me.clip.placeholderapi.PlaceholderAPI;
 import net.kyori.adventure.text.Component;
@@ -131,6 +140,7 @@ public final class ItemsEngineProbe extends JavaPlugin {
         require(Integer.parseInt(parse("%itemsadder_image_codepoint_" + imageId + '%')) > 0,
                 "image codepoint placeholder is not positive");
         require("\n".equals(parse("%itemsadder_newline%")), "newline placeholder did not resolve");
+        verifyNetworkTextPipeline(emojiGlyph, negativeOffset);
 
         World world = Bukkit.getWorlds().getFirst();
         Location spawn = world.getSpawnLocation();
@@ -189,6 +199,7 @@ public final class ItemsEngineProbe extends JavaPlugin {
                 + " items=" + items.size() + " blocks=" + blocks.size()
                 + " furniture=" + furniture.size() + " images=" + images.size()
                 + " placeholders=img,iaplayerstat,itemsadder"
+                + " networkText=12-surfaces"
                 + " emoji=default:emoji_smiley sprite=default:emojis:0:0"
                 + " antiXray=placed-block-roundtrip"
                 + " item=" + sampleId + " block=" + blockId + " image=" + imageId);
@@ -212,6 +223,290 @@ public final class ItemsEngineProbe extends JavaPlugin {
 
     private static String parse(String input) {
         return PlaceholderAPI.setPlaceholders((OfflinePlayer) null, input);
+    }
+
+    private static void verifyNetworkTextPipeline(String imageGlyph, String negativeOffset) {
+        try {
+            Plugin craftEngine = Bukkit.getPluginManager().getPlugin("CraftEngine");
+            require(craftEngine != null, "CraftEngine plugin instance is absent");
+            ClassLoader loader = craftEngine.getClass().getClassLoader();
+            Class<?> managerClass = Class.forName(
+                    "net.momirealms.craftengine.bukkit.plugin.network.BukkitNetworkManager",
+                    true,
+                    loader);
+            Field listenersField = managerClass.getDeclaredField("s2cPlayPacketListeners");
+            listenersField.trySetAccessible();
+            Object listeners = listenersField.get(null);
+            Object listener = findNetworkListener(listeners, "ClientboundSystemChatPacket");
+            require(listener != null, "wrapped system-chat packet listener is absent");
+
+            Class<?> friendlyClass = Class.forName(
+                    "net.momirealms.craftengine.core.util.FriendlyByteBuf", true, loader);
+            Class<?> byteBufClass = Class.forName("io.netty.buffer.ByteBuf", true, loader);
+            Class<?> unpooledClass = Class.forName("io.netty.buffer.Unpooled", true, loader);
+            Constructor<?> friendlyConstructor = friendlyClass.getConstructor(byteBufClass);
+            Object buffer = friendlyConstructor.newInstance(invokeStatic(unpooledClass, "buffer"));
+            Class<?> componentClass = Class.forName(
+                    "net.momirealms.craftengine.libraries.adventure.text.Component",
+                    true,
+                    loader);
+            Object rawComponent = componentClass
+                    .getMethod("text", String.class)
+                    .invoke(null, "<!i>:emoji_smiley:<r hello>:offset_-16:");
+            Class<?> adventureHelper = Class.forName(
+                    "net.momirealms.craftengine.core.util.AdventureHelper", true, loader);
+            Object rawTag = invokeStatic(adventureHelper, "componentToTag", rawComponent);
+            invoke(buffer, "writeVarInt", 0);
+            invoke(buffer, "writeNbt", rawTag, false);
+            invoke(buffer, "writeBoolean", false);
+            invoke(buffer, "readerIndex", 0);
+            invoke(buffer, "readVarInt");
+            int preIndex = (Integer) invoke(buffer, "readerIndex");
+
+            Class<?> eventClass = Class.forName(
+                    "net.momirealms.craftengine.core.plugin.network.event.ByteBufPacketEvent",
+                    true,
+                    loader);
+            Object event = eventClass
+                    .getConstructor(int.class, friendlyClass, int.class)
+                    .newInstance(0, buffer, preIndex);
+            Method send = listener.getClass().getMethod(
+                    "onPacketSend",
+                    Class.forName(
+                            "net.momirealms.craftengine.core.plugin.network.NetWorkUser",
+                            true,
+                            loader),
+                    eventClass);
+            send.invoke(listener, null, event);
+
+            invoke(buffer, "readerIndex", 0);
+            invoke(buffer, "readVarInt");
+            Object resultTag = invoke(buffer, "readNbt", false);
+            Object resultComponent = invokeStatic(adventureHelper, "tagToComponent", resultTag);
+            String plain = (String) invokeStatic(
+                    adventureHelper, "plainTextContent", resultComponent);
+            String miniMessage = (String) invokeStatic(
+                    adventureHelper, "componentToMiniMessage", resultComponent);
+            require((imageGlyph + "hello" + negativeOffset).equals(plain),
+                    "packet inline syntax resolved to unexpected text: " + plain);
+            require(miniMessage.toLowerCase(java.util.Locale.ROOT).contains("e6fffe"),
+                    "packet ItemsAdder rainbow effect color is absent");
+            require(!plain.contains(":offset_") && !plain.contains("<!i>"),
+                    "packet inline syntax remained literal");
+            verifyAdditionalNetworkSurfaces(
+                    loader,
+                    listeners,
+                    friendlyConstructor,
+                    eventClass);
+        } catch (ReflectiveOperationException exception) {
+            Throwable cause = exception instanceof InvocationTargetException invocation
+                    ? invocation.getCause()
+                    : exception;
+            throw new IllegalStateException("network text pipeline probe failed", cause);
+        }
+    }
+
+    private static void verifyAdditionalNetworkSurfaces(
+            ClassLoader loader,
+            Object listeners,
+            Constructor<?> friendlyConstructor,
+            Class<?> eventClass) throws ReflectiveOperationException {
+        List<String> packetIds = List.of(
+                "ClientboundSetActionBarTextPacket",
+                "ClientboundSetTitleTextPacket",
+                "ClientboundSetSubtitleTextPacket",
+                "ClientboundOpenScreenPacket",
+                "ClientboundTabListPacket",
+                "ClientboundSetScorePacket",
+                "ClientboundSetObjectivePacket",
+                "ClientboundSetPlayerTeamPacket",
+                "ClientboundBossEventPacket",
+                "ClientboundPlayerInfoUpdatePacket",
+                "ClientboundPlayerChatPacket");
+        Class<?> unpooledClass = Class.forName("io.netty.buffer.Unpooled", true, loader);
+        Class<?> componentClass = Class.forName(
+                "net.momirealms.craftengine.libraries.adventure.text.Component", true, loader);
+        Object colonOnlyComponent = componentClass
+                .getMethod("text", String.class)
+                .invoke(null, ":emoji_smiley::offset_-16:");
+        Class<?> adventureHelper = Class.forName(
+                "net.momirealms.craftengine.core.util.AdventureHelper", true, loader);
+        Object colonOnlyTag = invokeStatic(adventureHelper, "componentToTag", colonOnlyComponent);
+        for (String packetId : packetIds) {
+            Object listener = findNetworkListener(listeners, packetId);
+            require(listener != null, "wrapped packet listener is absent: " + packetId);
+            Object buffer = friendlyConstructor.newInstance(invokeStatic(unpooledClass, "buffer"));
+            invoke(buffer, "writeVarInt", 0);
+            writePacketPayload(buffer, packetId, colonOnlyTag);
+            invoke(buffer, "readerIndex", 0);
+            invoke(buffer, "readVarInt");
+            int preIndex = (Integer) invoke(buffer, "readerIndex");
+            Object event = eventClass
+                    .getConstructor(int.class, friendlyConstructor.getDeclaringClass(), int.class)
+                    .newInstance(0, buffer, preIndex);
+            invokePacketListener(listener, event, loader, eventClass);
+            require(Boolean.TRUE.equals(invoke(event, "changed")),
+                    "packet inline syntax was not transformed: " + packetId);
+        }
+    }
+
+    private static void writePacketPayload(Object buffer, String packetId, Object tag)
+            throws ReflectiveOperationException {
+        switch (packetId) {
+            case "ClientboundSetActionBarTextPacket",
+                    "ClientboundSetTitleTextPacket",
+                    "ClientboundSetSubtitleTextPacket" -> writeTag(buffer, tag);
+            case "ClientboundOpenScreenPacket" -> {
+                invoke(buffer, "writeVarInt", 1);
+                invoke(buffer, "writeVarInt", 0);
+                writeTag(buffer, tag);
+            }
+            case "ClientboundTabListPacket" -> {
+                writeTag(buffer, tag);
+                writeTag(buffer, tag);
+            }
+            case "ClientboundSetScorePacket" -> {
+                invoke(buffer, "writeUtf", "owner");
+                invoke(buffer, "writeUtf", "objective");
+                invoke(buffer, "writeVarInt", 1);
+                invoke(buffer, "writeBoolean", true);
+                writeTag(buffer, tag);
+                invoke(buffer, "writeBoolean", false);
+            }
+            case "ClientboundSetObjectivePacket" -> {
+                invoke(buffer, "writeUtf", "objective");
+                invoke(buffer, "writeByte", 0);
+                writeTag(buffer, tag);
+                invoke(buffer, "writeVarInt", 0);
+                invoke(buffer, "writeBoolean", false);
+            }
+            case "ClientboundSetPlayerTeamPacket" -> writeTeamPayload(buffer, tag);
+            case "ClientboundBossEventPacket" -> {
+                invoke(buffer, "writeUUID", UUID.randomUUID());
+                invoke(buffer, "writeVarInt", 3);
+                writeTag(buffer, tag);
+            }
+            case "ClientboundPlayerChatPacket" -> {
+                invoke(buffer, "writeVarInt", 0);
+                invoke(buffer, "writeUUID", UUID.randomUUID());
+                invoke(buffer, "writeVarInt", 0);
+                invoke(buffer, "writeBoolean", false);
+                invoke(buffer, "writeUtf", "signed content");
+                invoke(buffer, "writeInstant", Instant.EPOCH);
+                invoke(buffer, "writeLong", 0L);
+                invoke(buffer, "writeVarInt", 0);
+                invoke(buffer, "writeBoolean", true);
+                writeTag(buffer, tag);
+                invoke(buffer, "writeVarInt", 0);
+                invoke(buffer, "writeVarInt", 0);
+                writeTag(buffer, tag);
+                invoke(buffer, "writeBoolean", false);
+            }
+            case "ClientboundPlayerInfoUpdatePacket" -> writePlayerInfoPayload(buffer, tag);
+            default -> throw new IllegalArgumentException("Unhandled packet probe: " + packetId);
+        }
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static void writePlayerInfoPayload(Object buffer, Object tag)
+            throws ReflectiveOperationException {
+        ClassLoader loader = buffer.getClass().getClassLoader();
+        Class<?> actionProxy = Class.forName(
+                "net.momirealms.craftengine.proxy.minecraft.network.protocol.game."
+                        + "ClientboundPlayerInfoUpdatePacketProxy$ActionProxy",
+                true,
+                loader);
+        Class<? extends Enum> actionClass = (Class<? extends Enum>) actionProxy
+                .getField("CLASS")
+                .get(null);
+        EnumSet actions = EnumSet.noneOf(actionClass);
+        actions.add((Enum) actionProxy.getField("UPDATE_DISPLAY_NAME").get(null));
+        invoke(buffer, "writeEnumSet", actions, actionClass);
+        invoke(buffer, "writeVarInt", 1);
+        invoke(buffer, "writeUUID", UUID.randomUUID());
+        invoke(buffer, "writeBoolean", true);
+        writeTag(buffer, tag);
+    }
+
+    private static void writeTeamPayload(Object buffer, Object tag)
+            throws ReflectiveOperationException {
+        invoke(buffer, "writeUtf", "team");
+        invoke(buffer, "writeByte", 0);
+        writeTag(buffer, tag);
+        if (Bukkit.getMinecraftVersion().startsWith("26.")) {
+            writeTag(buffer, tag);
+            writeTag(buffer, tag);
+            invoke(buffer, "writeVarInt", 0);
+            invoke(buffer, "writeVarInt", 0);
+            invoke(buffer, "writeBoolean", false);
+            invoke(buffer, "writeByte", 0);
+        } else {
+            invoke(buffer, "writeByte", 0);
+            invoke(buffer, "writeVarInt", 0);
+            invoke(buffer, "writeVarInt", 0);
+            invoke(buffer, "writeVarInt", 0);
+            writeTag(buffer, tag);
+            writeTag(buffer, tag);
+        }
+        invoke(buffer, "writeStringList", List.of());
+    }
+
+    private static void writeTag(Object buffer, Object tag) throws ReflectiveOperationException {
+        invoke(buffer, "writeNbt", tag, false);
+    }
+
+    private static Object findNetworkListener(Object listeners, String packetId)
+            throws ReflectiveOperationException {
+        for (int index = 0; index < Array.getLength(listeners); index++) {
+            Object holder = Array.get(listeners, index);
+            if (holder != null && packetId.equals(invoke(holder, "id"))) {
+                return invoke(holder, "listener");
+            }
+        }
+        return null;
+    }
+
+    private static void invokePacketListener(
+            Object listener, Object event, ClassLoader loader, Class<?> eventClass)
+            throws ReflectiveOperationException {
+        Method send = listener.getClass().getMethod(
+                "onPacketSend",
+                Class.forName(
+                        "net.momirealms.craftengine.core.plugin.network.NetWorkUser",
+                        true,
+                        loader),
+                eventClass);
+        send.invoke(listener, null, event);
+    }
+
+    private static Object invoke(Object receiver, String name, Object... arguments)
+            throws ReflectiveOperationException {
+        for (Method method : receiver.getClass().getMethods()) {
+            if (method.getName().equals(name) && method.getParameterCount() == arguments.length) {
+                try {
+                    return method.invoke(receiver, arguments);
+                } catch (IllegalArgumentException ignored) {
+                    // Try another overload with the same arity.
+                }
+            }
+        }
+        throw new NoSuchMethodException(receiver.getClass().getName() + '#' + name);
+    }
+
+    private static Object invokeStatic(Class<?> type, String name, Object... arguments)
+            throws ReflectiveOperationException {
+        for (Method method : type.getMethods()) {
+            if (java.lang.reflect.Modifier.isStatic(method.getModifiers())
+                    && method.getName().equals(name)
+                    && method.getParameterCount() == arguments.length) {
+                try {
+                    return method.invoke(null, arguments);
+                } catch (IllegalArgumentException ignored) {
+                    // Try another overload with the same arity.
+                }
+            }
+        }
+        throw new NoSuchMethodException(type.getName() + '#' + name);
     }
 
     private static void require(boolean condition, String message) {

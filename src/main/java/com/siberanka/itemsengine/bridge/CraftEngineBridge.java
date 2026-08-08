@@ -51,6 +51,11 @@ public interface CraftEngineBridge {
 
     Component imageComponent(String namespacedId);
 
+    /** Returns CraftEngine's packet-safe MiniMessage image tag for an image or alias. */
+    default String imageNetworkTag(String namespacedId) {
+        return null;
+    }
+
     ImageMetadata imageMetadata(String namespacedId);
 
     String pixelOffset(int pixels);

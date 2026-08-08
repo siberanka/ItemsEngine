@@ -47,6 +47,14 @@ ItemsEngine, belgelenmiş ItemsAdder yazımlarını korur ve değerleri CraftEng
 | `%iaplayerstat_<ad>%` | Var olan sayısal oyuncu PDC istatistiği; veri yoksa çözümlenmez |
 | `%itemsadder_newline%`, `%itemsadder_space%` | Satır sonu ve boşluk |
 
+### Chat, menü, TAB ve scoreboard satır içi desteği
+
+ItemsEngine 1.4.0, üçüncü taraf plugin `FontImageWrapper` çağırmasa bile CraftEngine'in açık ağ yakalayıcıları üzerinden metni dönüştürür. `:görsel:`, `:namespace:görsel:`, sprite hücreleri ve `:offset_N:`; sistem/oyuncu sohbeti, actionbar, title/subtitle, bossbar, GUI başlığı, TAB header/footer ve oyuncu görünen adları, scoreboard score/objective ve takım prefix/suffix bileşenlerinde aynı CraftEngine assetine çözülür. `<image:...>` ve `<shift:N>` biçimleri de CraftEngine'in doğal biçimleri olarak çalışmaya devam eder.
+
+ItemsAdder'ın belgelenmiş `<noshadow metin>`, `<r metin>`, `<w metin>`, `<j metin>`, `<rw metin>`, `<rj metin>` ve `<b metin>` efektleri, resmî özel HEX renk sinyallerine çevrilir. Animasyonun görünmesi için kullanılan resource pack'in ilgili ItemsAdder shaderlarını içermesi gerekir. Saf metin bileşenlerindeki `<!i>`/`<i>` ve pasif renk/dekorasyon etiketleri de işlenir; click, hover, insertion, selector ve NBT etiketleri güven sınırı nedeniyle küresel olarak yorumlanmaz.
+
+CraftEngine `config.yml` içindeki ilgili `network.intercept-packets` anahtarları açık olmalıdır. `/itemsengine status` çıktısındaki `inline-surfaces=12` doğrulanmış tüm sarıcıların kurulduğunu gösterir; daha düşük bir sayı kısmi/uyumsuz bir paket düzenini, `0` ise dönüşümün güvenli biçimde devre dışı kaldığını gösterir.
+
 Bilgi placeholder'ları: `%itemsadder_loaded%`, `%itemsadder_version%`, `%itemsadder_craftengine_version%`, `%itemsadder_items_count%`, `%itemsadder_blocks_count%`, `%itemsadder_furniture_count%`, `%itemsadder_images_count%`; bunların `*_ids` listeleri ve `item|block|furniture|image_exists_<namespace:id>` kontrolleri. Item için `item_material_`, `item_name_`, `item_max_stack_size_`, `item_custom_model_data_`; görsel için `image_unicode_`, `image_codepoint_`, `image_height_`, `image_ascent_`, `image_rows_`, `image_columns_`, `image_font_`, `image_file_` önekleri kullanılabilir. `<namespace:id>` kısmı önekin sonuna aynen eklenir. Oyuncu bağlamında `%itemsadder_mainhand_id%` ve `%itemsadder_offhand_id%` desteklenir.
 
 Tam ad her zaman önerilir: `%img_namespace:görsel%`. CraftEngine'de `emoji: namespace:vipplus_icon_tag` girdisi bir sprite hücresine işaret ediyorsa `%img_vipplus_icon_tag%` eski scoreboard/config değiştirilmeden aynı asseti gösterir. Kısa ad yalnızca tek bir image/emoji kaydıyla eşleşiyorsa çözümlenir; belirsiz veya bilinmeyen değerler sahte veri üretmez. Sprite koordinatları `0..4096`, kaydırma `-8192..8192`, indekslenen hücre sayısı ve liste çıktıları ise güvenli sınırlarla kısıtlıdır.
@@ -134,6 +142,14 @@ ItemsEngine preserves the documented ItemsAdder spellings and produces values fr
 | `:offset_-16:`, `:offset_16:` | ItemsAdder inline pixel-offset syntax |
 | `%iaplayerstat_<name>%` | Existing numeric player PDC statistic; remains unresolved when no data exists |
 | `%itemsadder_newline%`, `%itemsadder_space%` | Newline and space |
+
+### Inline chat, menu, TAB, and scoreboard support
+
+ItemsEngine 1.4.0 transforms outbound text through CraftEngine's enabled network interceptors even when a third-party plugin never calls `FontImageWrapper`. `:image:`, `:namespace:image:`, sprite cells, and `:offset_N:` resolve to the same CraftEngine asset in system/player chat, actionbar, title/subtitle, bossbar, GUI titles, TAB header/footer and player display names, scoreboard score/objective, and team prefix/suffix components. CraftEngine's native `<image:...>` and `<shift:N>` forms continue to work unchanged.
+
+The documented ItemsAdder `<noshadow text>`, `<r text>`, `<w text>`, `<j text>`, `<rw text>`, `<rj text>`, and `<b text>` effects are mapped to their official special HEX shader signals. The resource pack must still contain the corresponding ItemsAdder shaders for animation to appear. Pure text components also accept `<!i>`/`<i>` and passive color/decoration tags; click, hover, insertion, selector, and NBT tags are not globally interpreted across the trust boundary.
+
+The relevant `network.intercept-packets` switches in CraftEngine's `config.yml` must be enabled. `inline-surfaces=12` in `/itemsengine status` proves that every verified wrapper was installed; a lower count indicates a partial/unverified packet layout, while `0` means global conversion failed closed.
 
 Information placeholders include `%itemsadder_loaded%`, `%itemsadder_version%`, `%itemsadder_craftengine_version%`, registry `*_count`/`*_ids` values, and `item|block|furniture|image_exists_<namespace:id>`. Item metadata uses `item_material_`, `item_name_`, `item_max_stack_size_`, and `item_custom_model_data_`; image metadata uses `image_unicode_`, `image_codepoint_`, `image_height_`, `image_ascent_`, `image_rows_`, `image_columns_`, `image_font_`, and `image_file_`. Append the exact `<namespace:id>` after the prefix. `%itemsadder_mainhand_id%` and `%itemsadder_offhand_id%` are available with a player context.
 

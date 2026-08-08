@@ -2,6 +2,20 @@
 
 All notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - 2026-08-08
+
+### Added
+
+- Packet-wide ItemsAdder inline text compatibility for CraftEngine-intercepted system/player chat, actionbar, title/subtitle, bossbar, GUI title, TAB header/footer and player display names, score/objective, and team prefix/suffix surfaces.
+- Safe rendering for the documented ItemsAdder `<noshadow ...>`, `<r ...>`, `<w ...>`, `<j ...>`, `<rw ...>`, `<rj ...>`, and `<b ...>` shader-effect forms.
+- Passive MiniMessage decoration handling for pure text components, including the common `<!i>`/`<i>` forms, without enabling click, hover, insertion, selector, or NBT tags.
+- Real CraftEngine packet rewrites for all 12 supported text surfaces in the Paper/Folia integration probe.
+
+### Changed
+
+- Inline image and offset tokens are normalized to CraftEngine's authoritative `<image:...>` and bounded `<shift:...>` packet tags before CraftEngine performs its version-specific encoding.
+- `/itemsengine status` now reports the number of installed inline packet surfaces.
+
 ## [1.3.0] - 2026-08-04
 
 ### Added

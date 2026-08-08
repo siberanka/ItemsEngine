@@ -1,5 +1,6 @@
 package com.siberanka.itemsengine;
 
+import com.siberanka.itemsengine.bridge.CraftEngineNetworkTextSupport;
 import com.siberanka.itemsengine.bridge.ReflectiveCraftEngineBridge;
 import com.siberanka.itemsengine.placeholder.PlaceholderSupport;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
@@ -16,6 +17,7 @@ import org.jetbrains.annotations.NotNull;
 public final class ItemsEnginePlugin extends JavaPlugin {
     private ScheduledTask startupTask;
     private AutoCloseable placeholderSupport;
+    private CraftEngineNetworkTextSupport networkTextSupport;
 
     @Override
     public void onEnable() {
@@ -41,6 +43,7 @@ public final class ItemsEnginePlugin extends JavaPlugin {
         }
 
         ItemsEngineProvider.install(bridge);
+        networkTextSupport = CraftEngineNetworkTextSupport.install(craftEngine, bridge, getLogger());
         CraftEngineEventForwarder forwarder =
                 new CraftEngineEventForwarder(this, bridge, craftEngine.getClass().getClassLoader());
         forwarder.register();
@@ -79,6 +82,10 @@ public final class ItemsEnginePlugin extends JavaPlugin {
             }
             placeholderSupport = null;
         }
+        if (networkTextSupport != null) {
+            networkTextSupport.close();
+            networkTextSupport = null;
+        }
         ItemsEngineProvider.reset();
     }
 
@@ -113,6 +120,8 @@ public final class ItemsEnginePlugin extends JavaPlugin {
                 + " | CraftEngine " + bridge.detectedVersion()
                 + " | loaded=" + ItemsEngineProvider.loaded()
                 + " placeholders=" + (placeholderSupport != null)
+                + " inline-surfaces="
+                + (networkTextSupport == null ? 0 : networkTextSupport.installedSurfaces())
                 + " | items=" + bridge.itemIds().size()
                 + " blocks=" + bridge.blockIds().size()
                 + " furniture=" + bridge.furnitureIds().size()

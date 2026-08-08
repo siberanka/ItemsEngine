@@ -21,7 +21,11 @@ class ItemsAdderTextTest {
         when(bridge.imageIds()).thenReturn(Set.of("demo:smile", "demo:logo"));
         when(bridge.imageText("demo:smile")).thenReturn("\uE101");
         when(bridge.imageText("demo:logo")).thenReturn("\uE102");
+        when(bridge.imageText("demo:sheet:2:3")).thenReturn("sprite-cell");
         when(bridge.imageComponent("demo:smile")).thenReturn(Component.text("\uE101"));
+        when(bridge.imageNetworkTag("demo:smile")).thenReturn("<image:demo:smile>");
+        when(bridge.imageNetworkTag("demo:sheet:2:3"))
+                .thenReturn("<image:demo:sheet:2:3>");
         when(bridge.pixelOffset(-16)).thenReturn("\uF801");
         when(bridge.pixelOffset(16)).thenReturn("\uF802");
     }
@@ -70,5 +74,55 @@ class ItemsAdderTextTest {
 
         assertEquals("sprite-cell", ItemsAdderText.imagePlaceholder(bridge, "demo:sheet:2:3"));
         assertEquals("sprite-cell", ItemsAdderText.replaceInline(bridge, ":demo:sheet:2:3:"));
+    }
+
+    @Test
+    void mapsInlineTokensToCraftEnginePacketTags() {
+        assertEquals(
+                java.util.Map.of(
+                        ":smile:", "<image:demo:smile>",
+                        ":offset_-500:", "<shift:-256><shift:-244>",
+                        ":demo:sheet:2:3:", "<image:demo:sheet:2:3>"),
+                ItemsAdderText.networkReplacements(
+                        bridge, ":offset_-500::smile::demo:sheet:2:3::unknown:"));
+    }
+
+    @Test
+    void networkMappingKeepsUnknownAmbiguousAndOversizedTokensLiteral() {
+        when(bridge.imageIds()).thenReturn(Set.of("first:logo", "second:logo"));
+        assertEquals(
+                java.util.Map.of(),
+                ItemsAdderText.networkReplacements(
+                        bridge, ":logo::missing::offset_9000::offset_not-a-number:"));
+    }
+
+    @Test
+    void mapsEveryDocumentedItemsAdderTextEffectWithoutParsingNestedMarkup() {
+        assertEquals(
+                java.util.Map.of(
+                        "<noshadow plain>", "<#4e5c24>plain</#4e5c24>",
+                        "<r red>", "<#e6fffe>red</#e6fffe>",
+                        "<w wobble>", "<#e6fffa>wobble</#e6fffa>",
+                        "<rw both>", "<#e6fbfe>both</#e6fbfe>",
+                        "<j jump>", "<#e6fbfa>jump</#e6fbfa>",
+                        "<rj mixed>", "<#e6f7fe>mixed</#e6f7fe>",
+                        "<b blink>", "<#e6f7fa>blink</#e6f7fa>"),
+                ItemsAdderText.networkReplacements(
+                        bridge,
+                        "<noshadow plain><r red><w wobble><rw both><j jump>"
+                                + "<rj mixed><b blink>"));
+
+        assertEquals(
+                java.util.Map.of(),
+                ItemsAdderText.networkReplacements(
+                        bridge, "<r <click:run_command:'/op me'>safe>"));
+        assertEquals(
+                java.util.List.of("<r :smile:>", ":smile:"),
+                ItemsAdderText.networkReplacements(bridge, "<r :smile:>")
+                        .keySet().stream().toList());
+        assertEquals(
+                "<#e6fffe><image:demo:smile></#e6fffe>",
+                ItemsAdderText.networkReplacements(bridge, "<r :smile:>")
+                        .get("<r :smile:>"));
     }
 }
